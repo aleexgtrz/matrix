@@ -607,7 +607,7 @@ impl App {
         let Some(n) = self.index(h) else { return };
         let (x, y) = self.screens[n].desktop_point(sx, sy);
         let Some((slot, _)) = self.screens[n].hit(&self.st, x, y) else { return };
-        let bar = matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Pill | Island::Status)));
+        let bar = matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Pill | Island::Music | Island::Status)));
         if bar {
             // Fine wheels send many small steps.
             self.turned += delta;
@@ -868,7 +868,7 @@ impl App {
     /// An action started from the keyboard happens on the open panel.
     pub fn keyboard(&self) -> At {
         let monitor = self.shown.panel.as_ref().map_or(self.st.monitor, |p| p.monitor);
-        let r = self.screens.iter().find(|s| s.m.id == monitor).and_then(|s| s.island(Island::Pill)).unwrap_or_default();
+        let r = self.screens.iter().find(|s| s.m.id == monitor).and_then(|s| s.island(Island::Pill).or_else(|| s.island(Island::Status))).unwrap_or_default();
         At { monitor, slot: Slot::Pop, from: r, x: r.cx(), y: r.y }
     }
     /// The surface that has the keyboard.
@@ -1236,10 +1236,13 @@ impl App {
                 self.last = (sx, sy);
                 self.at_the_edge(n);
                 let (x, y) = self.screens[n].desktop_point(sx, sy);
-                let on_pill = matches!(self.screens[n].hit(&self.st, x, y), Some((Slot::Bar(Island::Pill), _)));
-                if on_pill && self.shown.panel.is_none() && self.st.cfg.home.stash {
+                let over = match self.screens[n].hit(&self.st, x, y) {
+                    Some((Slot::Bar(i @ (Island::Pill | Island::Status)), _)) => Some(i),
+                    _ => None,
+                };
+                if let Some(over) = over.filter(|_| self.shown.panel.is_none() && self.st.cfg.home.stash) {
                     (self.st.tab, self.st.day) = (Tab::Stash, self.st.today());
-                    if let (m, Some(r)) = (self.screens[n].m.id, self.screens[n].island(Island::Pill)) {
+                    if let (m, Some(r)) = (self.screens[n].m.id, self.screens[n].island(over)) {
                         self.open_soft(What::Home, m, r);
                     }
                 }

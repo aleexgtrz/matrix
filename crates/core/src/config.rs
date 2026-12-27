@@ -95,6 +95,8 @@ pub enum Island {
     Status,
     Pill,
     Apps,
+    /// What is playing. Without it on the bar, the pill says so.
+    Music,
     Memory,
     Cpu,
     Disk,
@@ -112,6 +114,7 @@ impl Island {
         Island::Status,
         Island::Pill,
         Island::Apps,
+        Island::Music,
         Island::Memory,
         Island::Cpu,
         Island::Disk,
@@ -346,7 +349,7 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            order: vec![Disk, Memory, Cpu, Status, Pill, Music, Apps, Ai],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,

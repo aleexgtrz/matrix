@@ -485,6 +485,11 @@ impl App {
         crate::uia::publish(self);
     }
 
+    /// Is a panel open in which the position in the song moves on?
+    fn shows_player(&self) -> bool {
+        let own = if self.st.music_apart() { What::Widget(Island::Music) } else { What::Home };
+        self.shown.panel.as_ref().is_some_and(|p| p.what == own)
+    }
     /// Start and stop whatever costs something, depending on what is on show.
     fn demand(&mut self) {
         let bar = self.visible && !self.game && self.screens.iter().any(|s| s.side == Side::Here);
@@ -510,7 +515,7 @@ impl App {
             self.cancel(Tick::Stats);
         }
         // The second hand: a running timer, or a song that is being looked at.
-        let home = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home);
+        let home = self.shows_player();
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
         let running = self.st.timer.as_ref().filter(|t| t.paused.is_none()).map(|t| t.left());
         if let Some(left) = running {
@@ -556,7 +561,7 @@ impl App {
                 if self.st.timer.as_ref().is_some_and(|t| t.paused.is_none() && t.left().is_zero()) {
                     self.timer_done();
                 }
-                self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home) { topic::MEDIA } else { 0 };
+                self.dirty |= topic::TIMER | if self.shows_player() { topic::MEDIA } else { 0 };
             }
             Tick::Stats => {
                 let widget = match self.shown.panel.as_ref().map(|p| &p.what) {
@@ -1492,6 +1497,10 @@ impl App {
             }
         }
         self.covered = covered;
+        // Nothing here is selected once the keyboard belongs to another window.
+        if !self.run.hands_off && self.focus.is_some_and(|f| f.0 != front) {
+            self.show_focus(None);
+        }
         // The settings stay open next to other windows, but not on top of a video.
         if self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Settings(_)) && wins::fullscreen(front) == Some(p.monitor)) {
             self.close(false);
@@ -1518,7 +1527,7 @@ impl App {
             // A screenshot preview can float above the pill while the other islands stay hidden.
             let shot = panel.is_some() && self.panel() == Some(&What::Shot);
             // Nor does the pill, while it is pointed at.
-            let pointed = s.side == Side::Pill && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if w == s.input);
+            let pointed = s.side == Side::Pill && s.island(Island::Pill).is_some() && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if w == s.input);
             let side = Side::of(Scene {
                 away,
                 revealed: self.revealed == Some(id),
@@ -1628,7 +1637,7 @@ impl App {
         });
         let island = match &what {
             What::Widget(i) => *i,
-            What::Weather | What::Quick(_) => Island::Status,
+            What::Home | What::Weather | What::Quick(_) => Island::Status,
             What::Start if self.st.cfg.bar.floating_panels => Island::Apps,
             What::Windows(_) => Island::Apps,
             _ => Island::Pill,
@@ -1636,11 +1645,11 @@ impl App {
         let from = from.or_else(|| {
             let s = self.screen(monitor)?;
             if !self.st.cfg.bar.floating_panels || crate::overlay::panel_owner(&what).is_none() {
-                return s.island(island).or_else(|| s.island(Island::Pill));
+                return s.island(island).or_else(|| s.island(Island::Apps));
             }
             // Keyboard shortcuts and deeper Quick settings pages use the same button as a click.
             let target = if matches!(what, What::Quick(_)) { &What::Quick(Quick::Main) } else { &what };
-            let bar = s.surface(Slot::Bar(island)).or_else(|| s.surface(Slot::Bar(Island::Pill)))?;
+            let bar = s.surface(Slot::Bar(island)).or_else(|| s.surface(Slot::Bar(Island::Apps)))?;
             let button = bar.page.out.spots.iter().find(|b| matches!(&b.act, Act::Toggle(w) if w == target));
             Some(button.map_or(bar.rect, |b| b.r.offset(bar.rect.x, bar.rect.y)))
         });
@@ -1655,7 +1664,7 @@ impl App {
         self.passing = None;
         self.shown.tip = None;
         self.st.monitor = monitor;
-        self.focus = None;
+        self.show_focus(None);
         self.set_field(None);
         if fresh {
             self.switch_cursor = matches!(what, What::Switcher).then(|| self.pointer());
@@ -1761,7 +1770,7 @@ impl App {
             self.set(|c| c.general.welcomed = true);
         }
         let _ = self.to.audio.send(audio::Cmd::Watch(false));
-        self.focus = None;
+        self.show_focus(None);
         self.soft = false;
         self.switch_cursor = None;
         self.dirty |= topic::VIEW;
@@ -1787,7 +1796,7 @@ impl App {
     }
     pub fn close_menu(&mut self) {
         if self.shown.menu.take().is_some() {
-            self.focus = None;
+            self.show_focus(None);
             self.dirty |= topic::VIEW;
         }
     }
@@ -1795,7 +1804,7 @@ impl App {
         self.clear_tray_menu();
         self.shown.tip = None;
         self.cancel(Tick::Tip);
-        self.focus = None;
+        self.show_focus(None);
         self.shown.menu = Some(Panel { what, monitor, from: rect(x, y, 0.0, 0.0) });
         self.dirty |= topic::VIEW;
         if !self.run.hands_off {

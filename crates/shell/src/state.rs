@@ -599,28 +599,45 @@ impl State {
             own
         }
     }
+    /// Does music have an island of its own? Then the pill and its panel leave it alone.
+    pub fn music_apart(&self) -> bool {
+        self.cfg.bar.order.contains(&smooth_core::config::Island::Music)
+    }
     pub fn pill(&self) -> Pill {
+        self.passing().unwrap_or_else(|| self.resting())
+    }
+    /// What comes for a few seconds and goes by itself.
+    fn passing(&self) -> Option<Pill> {
         let now = Instant::now();
         let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
         let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
         if self.volume_until.is_some_and(|t| t > now) {
-            Pill::Volume
+            Some(Pill::Volume)
         } else if shot.is_some() && shot > toast {
             // Of these two whichever came last.
-            Pill::Shot
-        } else if toast.is_some() {
-            Pill::Toast
-        } else if self.code.as_ref().is_some_and(|c| c.until > now) {
+            Some(Pill::Shot)
+        } else {
+            toast.map(|_| Pill::Toast)
+        }
+    }
+    /// Without a place in the row it shows next to the bar, so that nothing moves under the pointer.
+    pub fn pill_floats(&self) -> bool {
+        self.passing().is_some() && self.resting() == Pill::Idle
+    }
+    fn resting(&self) -> Pill {
+        let now = Instant::now();
+        let track = self.track.as_ref().filter(|_| !self.music_apart());
+        if self.code.as_ref().is_some_and(|c| c.until > now) {
             Pill::Code
         } else if self.timer.is_some() {
             Pill::Timer
-        } else if self.track.as_ref().is_some_and(|t| t.playing) {
+        } else if track.is_some_and(|t| t.playing) {
             Pill::Media
         } else if let Some((start, title)) = self.next_event() {
             Pill::Next(start, title.into())
         } else if !self.busy_agents().is_empty() {
             Pill::Agents
-        } else if self.track.is_some() {
+        } else if track.is_some() {
             Pill::Media
         } else {
             Pill::Idle

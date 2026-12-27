@@ -11,6 +11,7 @@ use smooth_core::{rect, Rect};
 const W: f32 = 456.0;
 const PAD: f32 = 18.0;
 const LIST: f32 = 186.0;
+pub const PLAYER_H: f32 = 116.0;
 
 fn tabs(st: &State) -> Vec<Tab> {
     let h = &st.cfg.home;
@@ -38,11 +39,16 @@ fn agenda_height(st: &State) -> f32 {
     }
 }
 
+/// The player is here only if music has no island, with a panel, of its own.
+fn shows_media(st: &State) -> bool {
+    st.cfg.home.media && st.track.is_some() && !st.music_apart()
+}
+
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let h = &st.cfg.home;
     let mut y = PAD + 50.0 + 12.0;
-    if h.media && st.track.is_some() {
-        y += 116.0 + 10.0;
+    if shows_media(st) {
+        y += PLAYER_H + 10.0;
     }
     if h.timer {
         y += 52.0 + 10.0;
@@ -78,8 +84,8 @@ pub fn draw(ui: &mut Ui) {
     ui.text(&greeting(st), rect(head.x, head.y + 2.0, head.w, 26.0), 19.0, 600, c.text);
     ui.text(&long_date(st.today()).to_uppercase(), rect(head.x, head.y + 28.0, head.w, 18.0), 11.5, 400, c.dim);
 
-    if h.media && st.track.is_some() {
-        media(ui, a.cut_top(116.0));
+    if shows_media(st) {
+        media(ui, a.cut_top(PLAYER_H));
         a.cut_top(10.0);
     }
     if h.timer {
@@ -141,7 +147,8 @@ fn player_target(st: &State, source: &str) -> Option<Act> {
     Some(Act::Launch(st.apps[idx].id.clone()))
 }
 
-fn media(ui: &mut Ui, r: Rect) {
+/// The player: cover, position and keys.
+pub(super) fn media(ui: &mut Ui, r: Rect) {
     let (st, c) = (ui.st, ui.c);
     let Some(t) = &st.track else { return };
     let tint = music_color(st);

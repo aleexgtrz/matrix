@@ -20,7 +20,14 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
-    items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
+    // Nor is there an island for music when nothing plays, or a pill that has nothing to say.
+    let opens = grown.is_some_and(|g| g.0 == Island::Pill);
+    let passing = items.iter().find(|i| i.kind == Island::Pill).map(|i| i.w).filter(|_| st.pill_floats() && !opens);
+    items.retain(|i| match i.kind {
+        Island::Pill => opens || passing.is_none() && i.w > 0.0,
+        Island::Tray | Island::Music => i.w > 0.0,
+        _ => true,
+    });
     // The apps take what the others leave.
     let n = st.tasks_on(ctx.monitor).len();
     loop {
@@ -73,13 +80,25 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         // Panels grow away from the edge.
         (p.kind, rect(p.x, if bottom { line + rest / 2.0 - h } else { line - rest / 2.0 }, p.w, h))
     };
-    placed.into_iter().map(place).collect()
+    let mut all: Vec<_> = placed.into_iter().map(place).collect();
+    if let Some(w) = passing {
+        let h = bar::pill_height(st);
+        let away = bar::H / 2.0 + GAP;
+        let mut r = rect(((ctx.w - w) / 2.0).round(), if bottom { line - away - h } else { line + away }, w, h);
+        // Beside an open panel, not behind it.
+        if let Some((_, p)) = grown.and_then(|g| all.iter().find(|p| p.0 == g.0)).filter(|(_, p)| p.x < r.right() + GAP && r.x < p.right() + GAP) {
+            let left = p.x - GAP - w;
+            r.x = if left >= MARGIN { left } else { (p.right() + GAP).min(ctx.w - MARGIN - w) };
+        }
+        all.push((Island::Pill, r));
+    }
+    all
 }
 
 /// Keep the whole row clear, even when a notification makes the pill taller.
 pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
     let gap = if st.cfg.bar.magnify { 16.0 } else { 10.0 };
-    let inset = MARGIN + bar::pill_height(st) + gap;
+    let inset = MARGIN + if st.pill_floats() { bar::H } else { bar::pill_height(st) } + gap;
     let w = size.0.min((ctx.w - 2.0 * MARGIN).max(1.0));
     let h = size.1.min((ctx.h - inset - MARGIN).max(1.0));
     let x = (from.cx() - w / 2.0).clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN));
@@ -119,6 +138,62 @@ mod tests {
         Gfx::fonts().unwrap()
     }
     #[test]
+    fn music_has_its_own_island_only_while_there_is_some() {
+        use crate::state::Pill;
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        let there = |st: &State, ctx: &mut Ctx| islands(st, &sh, ctx, None).iter().any(|(i, r)| *i == Island::Music && r.w > 0.0);
+        assert!(!there(&st, &mut ctx));
+        st.track = Some(smooth_platform::media::Track {
+            app: String::new(),
+            title: "Song".into(),
+            artist: String::new(),
+            cover: None,
+            playing: true,
+            position: 0.0,
+            duration: 0.0,
+            at: std::time::Instant::now(),
+            can_next: false,
+            can_prev: false,
+            can_seek: false,
+            sources: 1,
+        });
+        assert!(there(&st, &mut ctx) && st.pill() != Pill::Media);
+        st.cfg.bar.order.retain(|i| *i != Island::Music);
+        assert!(!there(&st, &mut ctx) && st.pill() == Pill::Media);
+    }
+    /// The islands have one top and one bottom, whatever the pill shows at rest.
+    #[test]
+    fn all_islands_are_equally_high() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        for code in [false, true] {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+            st.code = code.then(|| crate::state::Code { digits: "482913".into(), from: String::new(), until, copied: false });
+            let v = islands(&st, &sh, &mut ctx, None);
+            assert_eq!(v.iter().any(|i| i.0 == Island::Pill), code);
+            assert!(v.iter().all(|(_, r)| (r.y, r.h) == (v[0].1.y, v[0].1.h)));
+        }
+    }
+    #[test]
+    fn what_passes_by_moves_nothing_on_the_bar() {
+        let sh = shared();
+        for edge in [Edge::Bottom, Edge::Top] {
+            let (mut ctx, mut st) = screen(1920.0, 1080.0);
+            st.cfg.bar.edge = edge;
+            for grown in [None, Some((Island::Status, (456.0, 600.0)))] {
+                st.volume_until = None;
+                let still = islands(&st, &sh, &mut ctx, grown);
+                st.volume_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
+                let mut v = islands(&st, &sh, &mut ctx, grown);
+                let (i, r) = v.pop().unwrap();
+                assert_eq!((i, &v), (Island::Pill, &still));
+                assert!(r.y >= 0.0 && r.bottom() <= ctx.h);
+                assert!(v.iter().all(|(_, o)| r.right() <= o.x || r.x >= o.right() || r.bottom() <= o.y || r.y >= o.bottom()));
+            }
+        }
+    }
+    #[test]
     fn tray_only_takes_space_for_visible_pins() {
         let sh = shared();
         let (mut ctx, mut st) = screen(1920.0, 1080.0);
@@ -152,7 +227,7 @@ mod tests {
             for grown in [None, Some((Island::Pill, (456.0, 700.0))), Some((Island::Status, (384.0, 500.0)))] {
                 let (mut ctx, st) = screen(w, h);
                 let v = islands(&st, &sh, &mut ctx, grown);
-                assert!(v.iter().any(|i| i.0 == Island::Pill));
+                assert_eq!(v.iter().any(|i| i.0 == Island::Pill), grown.is_some_and(|g| g.0 == Island::Pill));
                 if let Some((i, s)) = grown {
                     let r = v.iter().find(|x| x.0 == i).unwrap().1;
                     assert_eq!((r.w, r.h), s);
@@ -232,7 +307,7 @@ mod tests {
         for w in [1920.0, 1366.0, 1080.0, 800.0] {
             let mut ctx = screen(w, 900.0).0;
             let v = islands(&st, &sh, &mut ctx, None);
-            for must in [Island::Pill, Island::Status, Island::Apps] {
+            for must in [Island::Status, Island::Apps] {
                 assert!(v.iter().any(|i| i.0 == must), "{must:?} on {w}");
             }
             let (first, last) = (v[0].1, v[v.len() - 1].1);
