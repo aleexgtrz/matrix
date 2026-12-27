@@ -178,7 +178,12 @@ pub struct Look {
     pub speed: MotionSpeed,
     pub marquee: bool,
     pub album_colour: bool,
+    /// The pictures of apps without their colours.
+    pub grey_icons: bool,
 }
+
+/// The one colour of the interface, unless another is chosen.
+pub const SIGNAL: &str = "#ff3d14";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -316,22 +321,23 @@ impl Default for General {
             clock: Clock::Auto,
             week_starts_monday: true,
             welcomed: false,
-            updates: true,
+            updates: false,
         }
     }
 }
 impl Default for Look {
     fn default() -> Self {
         Self {
-            theme: Theme::Auto,
-            glass: Glass::Live,
-            tint: 0.62,
-            accent: String::new(),
+            theme: Theme::Dark,
+            glass: Glass::Solid,
+            tint: 0.95,
+            accent: SIGNAL.into(),
+            grey_icons: true,
             font: String::new(),
             style: MotionStyle::Springy,
             speed: MotionSpeed::Normal,
             marquee: true,
-            album_colour: true,
+            album_colour: false,
         }
     }
 }
@@ -532,7 +538,7 @@ mod tests {
     #[test]
     fn one_bad_value_costs_one_value() {
         let c = Config::parse("[look]\ntint = \"lots\"\nglass = \"solid\"\n[general]\nname = \"Ola\"\nsize = \"gigantic\"\n[bar]\norder = [\"cpu\", \"cpu\"]\n");
-        assert_eq!((c.look.glass, c.look.tint, c.general.name.as_str(), c.general.size), (Glass::Solid, 0.62, "Ola", Size::Normal));
+        assert_eq!((c.look.glass, c.look.tint, c.general.name.as_str(), c.general.size), (Glass::Solid, 0.95, "Ola", Size::Normal));
         for must in [Island::Pill, Island::Apps, Island::Status] {
             assert_eq!(c.bar.order.iter().filter(|i| **i == must).count(), 1);
         }

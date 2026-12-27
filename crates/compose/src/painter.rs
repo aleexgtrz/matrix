@@ -1,5 +1,6 @@
 //! A small vocabulary for drawing interface: rounded boxes, text, icons, rings, charts.
 //! All coordinates are device-independent pixels.
+use crate::dots;
 use crate::gfx::Gfx;
 use smooth_shapes::color::Color;
 use smooth_shapes::{rect, Rect};
@@ -15,6 +16,10 @@ use windows_numerics::{Matrix3x2, Vector2};
 
 const ICONS: &str = "Segoe Fluent Icons";
 const ICONS_FALLBACK: &str = "Segoe MDL2 Assets";
+/// The small print: signs of equal width, as on an instrument. The first that is there is taken.
+const MONO: [&str; 2] = ["Cascadia Mono", "Consolas"];
+/// They run wider than the typeface the views were laid out for.
+const MONO_SIZE: f32 = 0.92;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub enum Align {
@@ -40,10 +45,11 @@ type Key = (u32, u16, Align, bool, bool);
 pub struct Shared {
     dwrite: IDWriteFactory,
     formats: RefCell<HashMap<Key, IDWriteTextFormat>>,
-    family: RefCell<(HSTRING, HSTRING)>,
+    family: RefCell<HSTRING>,
+    /// How much smaller the chosen typeface is set.
+    shrink: std::cell::Cell<f32>,
     /// The language of the texts. It decides which typeface stands in for signs that the chosen one does not have.
     locale: RefCell<HSTRING>,
-    round: ID2D1StrokeStyle,
     /// Figures of equal width, so clocks and percentages do not wobble.
     tabular: IDWriteTypography,
     widths: RefCell<Widths>,
@@ -55,28 +61,31 @@ pub struct Shared {
 type Widths = HashMap<(String, u32, u16), (f32, f32)>;
 
 impl Shared {
-    pub(crate) fn new(factory: &ID2D1Factory1) -> Result<Self> {
+    pub(crate) fn new() -> Result<Self> {
         unsafe {
-            let cap = D2D1_STROKE_STYLE_PROPERTIES { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 1.0, ..Default::default() };
             let dwrite: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
             let tabular = dwrite.CreateTypography()?;
             tabular.AddFontFeature(DWRITE_FONT_FEATURE { nameTag: DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES, parameter: 1 })?;
-            Ok(Self {
+            let new = Self {
                 dwrite,
                 tabular,
                 widths: Default::default(),
                 cut: Default::default(),
                 formats: Default::default(),
-                family: RefCell::new(("Segoe UI Variable Text".into(), "Segoe UI Variable Display".into())),
+                family: Default::default(),
+                shrink: std::cell::Cell::new(1.0),
                 locale: Default::default(),
-                round: factory.cast::<ID2D1Factory>()?.CreateStrokeStyle(&cap, None)?,
-            })
+            };
+            new.set_family("");
+            Ok(new)
         }
     }
-    /// Empty name: the system's own typeface.
+    /// Empty name: the one that goes with the dots.
     pub fn set_family(&self, name: &str) {
-        let sys = name.is_empty() || !self.has_family(name);
-        *self.family.borrow_mut() = if sys { ("Segoe UI Variable Text".into(), "Segoe UI Variable Display".into()) } else { (name.into(), name.into()) };
+        let own = !name.is_empty() && self.has_family(name);
+        let name = if own { name } else { MONO.into_iter().find(|n| self.has_family(n)).unwrap_or("Segoe UI") };
+        self.shrink.set(if MONO.contains(&name) { MONO_SIZE } else { 1.0 });
+        *self.family.borrow_mut() = name.into();
         self.formats.borrow_mut().clear();
         self.widths.borrow_mut().clear();
     }
@@ -105,14 +114,8 @@ impl Shared {
             return Ok(f.clone());
         }
         unsafe {
-            let fam = self.family.borrow();
-            let name = if icon {
-                HSTRING::from(if self.has_family(ICONS) { ICONS } else { ICONS_FALLBACK })
-            } else if size >= 18.0 {
-                fam.1.clone()
-            } else {
-                fam.0.clone()
-            };
+            let name = if icon { HSTRING::from(if self.has_family(ICONS) { ICONS } else { ICONS_FALLBACK }) } else { self.family.borrow().clone() };
+            let size = if icon { size } else { size * self.shrink.get() };
             let f = self.dwrite.CreateTextFormat(&name, None, DWRITE_FONT_WEIGHT(weight as i32), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, &*self.locale.borrow())?;
             f.SetTextAlignment(match align {
                 Align::Left => DWRITE_TEXT_ALIGNMENT_LEADING,
@@ -139,6 +142,9 @@ impl Shared {
     }
     /// Width and height of one line, or of a wrapped paragraph.
     pub fn measure(&self, text: &str, size: f32, weight: u16, wrap: Option<f32>) -> (f32, f32) {
+        if wrap.is_none() && dots::is(text, size) {
+            return dots::measure(text, size);
+        }
         let key = (text.to_string(), (size * 100.0) as u32, weight);
         if let Some(m) = self.widths.borrow().get(&key).filter(|_| wrap.is_none()) {
             return *m;
@@ -182,12 +188,27 @@ pub struct Bitmap {
     /// Premultiplied BGRA.
     pub bgra: Vec<u8>,
     gpu: RefCell<Option<(u64, ID2D1Bitmap1)>>,
+    grey: std::cell::OnceCell<Rc<Bitmap>>,
 }
 
 impl Bitmap {
     pub fn new(w: u32, h: u32, bgra: Vec<u8>) -> Rc<Bitmap> {
         assert_eq!(bgra.len(), (w * h * 4) as usize);
-        Rc::new(Bitmap { w, h, bgra, gpu: RefCell::new(None) })
+        Rc::new(Bitmap { w, h, bgra, gpu: RefCell::new(None), grey: Default::default() })
+    }
+    /// The same picture without its colours; made once.
+    pub fn grey(&self) -> Rc<Bitmap> {
+        let make = || {
+            let mut px = self.bgra.clone();
+            for p in px.as_chunks_mut::<4>().0 {
+                let l = (p[0] as u32 * 29 + p[1] as u32 * 150 + p[2] as u32 * 77) >> 8;
+                // A little brighter, or dark logos would sink into the black.
+                let l = (l * 9 / 10 + p[3] as u32 / 7).min(p[3] as u32) as u8;
+                p[..3].fill(l);
+            }
+            Bitmap::new(self.w, self.h, px)
+        };
+        self.grey.get_or_init(make).clone()
     }
 }
 
@@ -268,92 +289,88 @@ impl<'a> Painter<'a> {
             unsafe { self.dc.FillEllipse(&D2D1_ELLIPSE { point: v2(x, y), radiusX: radius, radiusY: radius }, &b) }
         }
     }
-    fn path(&self, build: impl FnOnce(&ID2D1GeometrySink)) -> Option<ID2D1PathGeometry1> {
-        unsafe {
-            let g = self.gfx.factory.CreatePathGeometry().ok()?;
-            let s = g.Open().ok()?;
-            build(&s);
-            s.Close().ok()?;
-            Some(g)
-        }
-    }
-    /// An arc from twelve o'clock, clockwise; `from` and `to` in 0..=1.
-    #[allow(clippy::too_many_arguments)]
-    pub fn arc(&self, x: f32, y: f32, radius: f32, width: f32, from: f32, to: f32, col: Color) {
-        let len = (to - from).clamp(0.0, 1.0);
-        if len <= 0.002 {
-            return;
-        }
-        if len >= 0.999 {
-            if let Some(b) = self.brush(col) {
-                unsafe { self.dc.DrawEllipse(&D2D1_ELLIPSE { point: v2(x, y), radiusX: radius, radiusY: radius }, &b, width, None) }
-            }
-            return;
-        }
-        let at = |t: f32| {
-            let (s, c) = (t * std::f32::consts::TAU).sin_cos();
-            v2(x + radius * s, y - radius * c)
-        };
-        let g = self.path(|s| unsafe {
-            s.BeginFigure(at(from), D2D1_FIGURE_BEGIN_HOLLOW);
-            s.AddArc(&D2D1_ARC_SEGMENT {
-                point: at(from + len),
-                size: D2D_SIZE_F { width: radius, height: radius },
-                rotationAngle: 0.0,
-                sweepDirection: D2D1_SWEEP_DIRECTION_CLOCKWISE,
-                arcSize: if len > 0.5 { D2D1_ARC_SIZE_LARGE } else { D2D1_ARC_SIZE_SMALL },
-            });
-            s.EndFigure(D2D1_FIGURE_END_OPEN);
-        });
-        if let (Some(g), Some(b)) = (g, self.brush(col)) {
-            unsafe { self.dc.DrawGeometry(&g, &b, width, &self.gfx.shared.round) }
-        }
-    }
+    /// A circle of dots, lit clockwise from twelve o'clock up to `value`.
     #[allow(clippy::too_many_arguments)]
     pub fn ring(&self, x: f32, y: f32, radius: f32, width: f32, value: f32, col: Color, track: Color) {
-        self.arc(x, y, radius, width, 0.0, 1.0, track);
-        self.arc(x, y, radius, width, 0.0, value.clamp(0.0, 1.0), col);
+        let v = value.clamp(0.0, 1.0);
+        let n = (std::f32::consts::TAU * radius / (width * 1.5)).round().max(6.0) as usize;
+        let lit = if v > 0.0 { ((n as f32 * v).round() as usize).max(1) } else { 0 };
+        let (Some(on), Some(off)) = (self.brush(col), self.brush(track)) else { return };
+        for i in 0..n {
+            let (s, c) = (i as f32 / n as f32 * std::f32::consts::TAU).sin_cos();
+            self.dot(x + radius * s, y - radius * c, width * 0.46, if i < lit { &on } else { &off });
+        }
     }
-    /// A smooth line through `values` (0..=1, left to right), optionally with a soft fill below.
-    pub fn chart(&self, a: Rect, values: &[f32], width: f32, col: Color, fill: bool) {
+    fn dot(&self, x: f32, y: f32, radius: f32, b: &ID2D1SolidColorBrush) {
+        unsafe { self.dc.FillEllipse(&D2D1_ELLIPSE { point: v2(x, y), radiusX: radius, radiusY: radius }, b) }
+    }
+    /// The nearest place where a dot of an even width looks sharp.
+    fn snap(&self, x: f32, y: f32) -> (f32, f32) {
+        let k = self.scale;
+        (((self.base.M31 + x * k).round() - self.base.M31) / k, ((self.base.M32 + y * k).round() - self.base.M32) / k)
+    }
+    /// How far something is, as a band of dots.
+    pub fn meter(&self, a: Rect, value: f32, col: Color, track: Color) {
+        if !self.sees(a) {
+            return;
+        }
+        let rows = (a.h / 3.5).round().max(1.0) as usize;
+        let step = a.h / rows as f32;
+        let (n, w) = dots::row(a.w, step.max(3.6));
+        let v = value.clamp(0.0, 1.0);
+        let lit = if v > 0.0 { ((n as f32 * v).round() as usize).max(1) } else { 0 };
+        let (Some(on), Some(off)) = (self.brush(col), self.brush(track)) else { return };
+        for i in 0..n {
+            for k in 0..rows {
+                self.dot(a.x + (i as f32 + 0.5) * w, a.y + (k as f32 + 0.5) * step, (step * 0.38).min(1.9), if i < lit { &on } else { &off });
+            }
+        }
+    }
+    /// The latest of `values` (0..=1) as columns of dots, the newest on the right and in `hot`.
+    pub fn columns(&self, a: Rect, pitch: f32, values: &[f32], col: Color, hot: Color, track: Color) {
+        let (n, rows) = dots::field(a, pitch);
+        if values.is_empty() || !self.sees(a) {
+            return;
+        }
+        let (Some(on), Some(new), Some(off)) = (self.brush(col), self.brush(hot), self.brush(track)) else { return };
+        let (x, y) = self.snap(a.right() - (n as f32 - 0.5) * pitch, a.bottom() - pitch * 0.5);
+        for i in 0..n {
+            // Several values may share a column; the highest of them counts.
+            let (from, to) = (i * values.len() / n, ((i + 1) * values.len() / n).max(i * values.len() / n + 1));
+            let v = values[from..to.min(values.len())].iter().copied().fold(0.0, f32::max).clamp(0.0, 1.0);
+            let lit = ((v * rows as f32).round() as usize).max(1);
+            for k in 0..rows {
+                let b = if k >= lit {
+                    &off
+                } else if i + 1 == n {
+                    &new
+                } else {
+                    &on
+                };
+                self.dot(x + i as f32 * pitch, y - k as f32 * pitch, pitch * 0.36, b);
+            }
+        }
+    }
+    /// A line of dots through `values` (0..=1, left to right).
+    pub fn trail(&self, a: Rect, pitch: f32, values: &[f32], col: Color) {
+        let Some(b) = self.brush(col) else { return };
         if values.len() < 2 {
             return;
         }
-        let step = a.w / (values.len() - 1) as f32;
-        let p = |i: usize| (a.x + i as f32 * step, a.bottom() - values[i].clamp(0.0, 1.0) * a.h);
-        let curve = |s: &ID2D1GeometrySink| unsafe {
-            for i in 1..values.len() {
-                let (p0, p1) = (p(i - 1), p(i));
-                let mx = (p0.0 + p1.0) / 2.0;
-                s.AddBezier(&D2D1_BEZIER_SEGMENT { point1: v2(mx, p0.1), point2: v2(mx, p1.1), point3: v2(p1.0, p1.1) });
-            }
-        };
-        if fill {
-            let g = self.path(|s| unsafe {
-                s.BeginFigure(v2(a.x, a.bottom()), D2D1_FIGURE_BEGIN_FILLED);
-                s.AddLine(v2(p(0).0, p(0).1));
-                curve(s);
-                s.AddLine(v2(a.right(), a.bottom()));
-                s.EndFigure(D2D1_FIGURE_END_CLOSED);
-            });
-            if let (Some(g), Some(b)) = (g, self.gradient(&[(0.0, col.alpha(col.a * 0.35)), (1.0, col.alpha(0.0))], (a.x, a.y), (a.x, a.bottom()))) {
-                unsafe { self.dc.FillGeometry(&g, &b, None) }
-            }
-        }
-        let g = self.path(|s| unsafe {
-            s.BeginFigure(v2(p(0).0, p(0).1), D2D1_FIGURE_BEGIN_HOLLOW);
-            curve(s);
-            s.EndFigure(D2D1_FIGURE_END_OPEN);
-        });
-        if let (Some(g), Some(b)) = (g, self.brush(col)) {
-            unsafe { self.dc.DrawGeometry(&g, &b, width, &self.gfx.shared.round) }
+        let (n, w) = dots::row(a.w, pitch);
+        for i in 0..=n {
+            let t = i as f32 / n as f32 * (values.len() - 1) as f32;
+            let k = (t as usize).min(values.len() - 2);
+            let v = values[k] + (values[k + 1] - values[k]) * (t - k as f32);
+            self.dot(a.x + i as f32 * w, a.bottom() - v.clamp(0.0, 1.0) * a.h, pitch * 0.3, &b);
         }
     }
     /// One line, vertically centred in `a`, ending with an ellipsis when it does not fit.
     pub fn text(&self, s: &str, a: Rect, t: TextStyle) {
         if let Some(cut) = self.gfx.shared.cut.borrow_mut().as_mut() {
             let (w, h) = self.gfx.shared.measure(s, t.size, t.weight, t.wrap.then_some(a.w));
-            if a.w > 0.0 && if t.wrap { h > a.h + 0.5 } else { w > a.w + 0.5 } {
+            let small = !t.wrap && dots::is(s, t.size) && dots::fit(s, t.size, a.w).is_some();
+            if a.w > 0.0 && !small && if t.wrap { h > a.h + 0.5 } else { w > a.w + 0.5 } {
                 cut.insert(s.to_string());
             }
         }
@@ -361,6 +378,22 @@ impl<'a> Painter<'a> {
             return;
         }
         let Some(b) = self.brush(t.color) else { return };
+        let mut t = t;
+        if !t.wrap && dots::is(s, t.size) {
+            if let Some(p) = dots::fit(s, t.size, a.w) {
+                let w = dots::measure(s, t.size).0.min(a.w);
+                let x = match t.align {
+                    Align::Left => a.x,
+                    Align::Center => a.x + (a.w - w) / 2.0,
+                    Align::Right => a.right() - w,
+                };
+                let (x, y) = self.snap(x, a.cy() - 3.5 * p);
+                // Two units hold one sharp dot and the space after it.
+                let (at, r) = if p < 3.0 { (0.5, 0.86) } else { ((p - 1.0) / 2.0, p * 0.41) };
+                return dots::each(s, |c, l| self.dot(x + c * p + at, y + l * p + at, r, &b));
+            }
+            t.size = (t.size * 0.8).min(16.0);
+        }
         unsafe {
             let sh = &self.gfx.shared;
             let Ok(f) = sh.format(t.size, t.weight, t.align, t.wrap, false) else { return };
@@ -388,6 +421,21 @@ impl<'a> Painter<'a> {
             let mut buf = [0u16; 2];
             let grow = a.inset(-size, -size);
             self.dc.DrawText(glyph.encode_utf16(&mut buf), &f, &r(grow), &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+        }
+    }
+    /// A picture sign such as ☁ in one colour, centred in `a`.
+    pub fn symbol(&self, s: &str, a: Rect, size: f32, col: Color) {
+        if !self.sees(a) {
+            return;
+        }
+        let Some(b) = self.brush(col) else { return };
+        unsafe {
+            let Ok(f) = self.gfx.shared.dwrite.CreateTextFormat(w!("Segoe UI Emoji"), None, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("")) else {
+                return;
+            };
+            let _ = f.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            self.dc.DrawText(&s.encode_utf16().collect::<Vec<_>>(), &f, &r(a.inset(-size, -size)), &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
         }
     }
     fn upload(&self, b: &Bitmap) -> Option<ID2D1Bitmap1> {
@@ -466,7 +514,7 @@ impl<'a> Painter<'a> {
     }
     /// Black pixels of a rounded, blurred box: the shadow texture.
     pub(crate) fn raw(&self, w: u32, h: u32, bgra: &[u8]) {
-        let b = Bitmap { w, h, bgra: bgra.to_vec(), gpu: RefCell::new(None) };
+        let b = Bitmap { w, h, bgra: bgra.to_vec(), gpu: RefCell::new(None), grey: Default::default() };
         if let Some(img) = self.upload(&b) {
             unsafe { self.dc.DrawBitmap(&img, Some(&r(rect(0.0, 0.0, w as f32 / self.scale, h as f32 / self.scale))), 1.0, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None, None) }
         }

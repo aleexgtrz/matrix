@@ -438,7 +438,7 @@ pub struct State {
 
 impl State {
     pub fn new(cfg: Config, look: os::util::SystemLook) -> State {
-        let accent = smooth_core::color::rgb(0x7aa2f7);
+        let accent = Color::parse(smooth_core::config::SIGNAL).unwrap_or(Color::WHITE);
         let now = os::util::local_now();
         State {
             pal: Palette::new(true, accent, cfg.look.tint),
@@ -540,6 +540,14 @@ impl State {
         self.clips.iter().position(|id| !kept(id)).filter(|_| self.draft(Field::Clips).trim().is_empty()).unwrap_or(0)
     }
     /// The picture for an app or file, or nothing yet; a missing one is asked for.
+    /// The picture of an app as the settings want it: in its colours, or without.
+    pub fn plain(&self, b: Rc<Bitmap>) -> Rc<Bitmap> {
+        if self.cfg.look.grey_icons {
+            b.grey()
+        } else {
+            b
+        }
+    }
     pub fn icon(&self, key: &str) -> Option<Rc<Bitmap>> {
         let icons = self.icons.borrow();
         match icons.get(key) {

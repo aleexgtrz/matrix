@@ -220,7 +220,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         h
     }
     pub fn card(&self, r: Rect) {
-        self.p.fill(r, 16.0, self.c.card);
+        self.p.fill(r, 12.0, self.c.card);
     }
     /// Make an area clickable.
     pub fn spot(&mut self, r: Rect, label: &str, glow: f32, act: Act) -> &mut Spot {
@@ -250,7 +250,7 @@ impl<'a, 'p> Ui<'a, 'p> {
             Kind::Normal => (self.c.track, self.c.text),
             Kind::Quiet => (Color::BLACK.alpha(0.0), self.c.dim),
         };
-        let q = (r.h / 2.0).min(14.0);
+        let q = (r.h / 2.0).min(10.0);
         self.p.fill(r, q, bg);
         match glyph {
             Some(gl) if label.is_empty() => self.p.icon(gl, r, 14.0, fg),
@@ -279,12 +279,18 @@ impl<'a, 'p> Ui<'a, 'p> {
     /// A thick slider with an icon inside.
     pub fn slider(&mut self, r: Rect, value: f32, glyph: Option<char>, label: &str, slide: Slide) {
         let v = value.clamp(0.0, 1.0);
-        let q = r.h / 2.0;
-        self.p.fill(r, q, self.c.track);
-        let fill = rect(r.x, r.y, (r.h + (r.w - r.h) * v).max(r.h), r.h);
-        self.p.fill(fill, q, self.c.accent);
-        if let Some(gl) = glyph {
-            self.p.icon(gl, rect(r.x, r.y, r.h, r.h), (r.h * 0.44).min(17.0), self.c.on_accent);
+        let q = (r.h / 2.0).min(10.0);
+        self.p.fill(r, q, self.c.well);
+        // The value runs from the end of the square with the icon to the right edge.
+        let mut a = rect(r.x + r.h, r.y, r.w - r.h, r.h).inset(0.0, (r.h - 14.0) / 2.0);
+        match glyph {
+            Some(gl) => self.p.icon(gl, rect(r.x, r.y, r.h, r.h), (r.h * 0.44).min(17.0), self.c.text),
+            None => a = rect(a.x - r.h * 0.6, a.y, a.w + r.h * 0.6, a.h),
+        }
+        a.w -= 12.0;
+        self.p.meter(a, v, self.c.text, self.c.track);
+        if v > 0.0 {
+            self.p.fill(rect(a.x + (a.w - 4.0) * v, a.y - 3.0, 4.0, a.h + 6.0), 2.0, self.c.accent);
         }
         let s = self.spot(r, label, q, Act::Slide(slide));
         s.role = Role::Slider;
@@ -292,20 +298,20 @@ impl<'a, 'p> Ui<'a, 'p> {
         s.value = v;
     }
     pub fn segments(&mut self, r: Rect, items: &[(String, bool, Act)]) {
-        self.p.fill(r, 12.0, self.c.well);
+        self.p.fill(r, 10.0, self.c.well);
         let cells = r.inset(3.0, 3.0).columns(items.len(), 3.0);
         for ((label, on, act), cell) in items.iter().zip(cells) {
             if *on {
-                self.p.fill(cell, 9.5, self.c.raised);
+                self.p.fill(cell, 7.5, self.c.raised);
             }
             self.center(label, cell.inset(4.0, 0.0), 12.5, if *on { 600 } else { 400 }, if *on { self.c.text } else { self.c.dim });
-            let s = self.spot(cell, label, 9.5, act.clone());
+            let s = self.spot(cell, label, 7.5, act.clone());
             s.role = Role::Radio(*on);
         }
     }
     pub fn field(&mut self, r: Rect, f: Field, placeholder: &str, glyph: Option<char>, size: f32) {
         let on = self.st.field == Some(f);
-        self.p.fill(r, (r.h / 2.0).min(14.0), if on { self.c.raised } else { self.c.well });
+        self.p.fill(r, (r.h / 2.0).min(10.0), if on { self.c.raised } else { self.c.well });
         let mut a = r.inset(14.0, 0.0);
         if let Some(gl) = glyph {
             self.p.icon(gl, a.cut_left(18.0), 15.0, self.c.dim);
@@ -367,7 +373,9 @@ impl<'a, 'p> Ui<'a, 'p> {
         match i {
             IconRef::Glyph(gl) => self.p.icon(*gl, r, r.h * 0.56, self.c.text),
             IconRef::App(k) | IconRef::File(k) => match self.st.icon(k) {
-                Some(b) => self.p.image_fit(&b, r, 1.0),
+                // What somebody made keeps its colours; only the marks of programs lose them.
+                Some(b) if k.starts_with("preview:") => self.p.image_fit(&b, r, 1.0),
+                Some(b) => self.p.image_fit(&self.st.plain(b), r, 1.0),
                 None => letter(self.p, &self.c, &self.st.app_name(k), r),
             },
         }
@@ -404,15 +412,19 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
     match d {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),
-        Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
-        // Four drops around a point.
-        Drawn::Mark => {
-            for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-                let s = r.h * 0.285;
-                let q = rect(r.cx() + if dx < 0.0 { -s - 1.0 } else { 1.0 }, r.cy() + if dy < 0.0 { -s - 1.0 } else { 1.0 }, s, s);
-                p.fill(q, s * 0.38, if dx * dy > 0.0 { c.accent } else { c.accent.mix(c.text, 0.55) });
-            }
+        Drawn::Dot(col) => {
+            let n = ((r.w + 1.6) / 5.0).round().max(1.0);
+            (0..n as usize).for_each(|i| p.circle(r.x + r.w * (i as f32 + 0.5) / n, r.cy(), r.h / 2.0, *col));
         }
+        Drawn::Mark => mark(p, c, r),
+    }
+}
+/// The mark of the app: nine dots, the one in the middle lit.
+pub fn mark(p: &Painter, c: &Palette, r: Rect) {
+    let step = r.w * 0.31;
+    for i in 0..9 {
+        let (x, y) = ((i % 3) as f32 - 1.0, (i / 3) as f32 - 1.0);
+        p.circle(r.cx() + x * step, r.cy() + y * step, r.w * 0.105, if i == 4 { c.accent } else { c.text });
     }
 }
 

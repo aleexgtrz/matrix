@@ -14,6 +14,10 @@ use smooth_core::{rect, Rect};
 pub const H: f32 = 40.0;
 pub const PILL_H: f32 = 46.0;
 pub const SLOT: f32 = 42.0;
+/// Corners of the islands.
+pub const ROUND: f32 = 12.0;
+/// The size of figures on the bar: just large enough to be made of dots.
+const FIGURE: f32 = 18.0;
 /// The sprite of the mark, among those of the apps.
 const START: &str = "start:";
 /// The picture of a screenshot in the pill.
@@ -49,6 +53,10 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
         let w = self.sh.measure(s, size, weight, None).0.max(self.sh.measure(like, size, weight, None).0).ceil() + 1.0;
         self.add(w, |ui, r| ui.text(s, r, size, weight, col));
     }
+    /// A figure in dots.
+    fn figure(&mut self, s: &str, like: &str) {
+        self.sized(s, like, FIGURE, 600, self.c.text);
+    }
     fn icon(&mut self, glyph: char, size: f32, col: Color) {
         self.add(size + 2.0, |ui, r| ui.p.icon(glyph, r, size, col));
     }
@@ -71,7 +79,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
     let sh = ui.p.shared();
     if let Some(whole) = whole(st, i) {
         let a = ui.p.area();
-        let s = ui.spot(a, &whole.0, a.h / 2.0, whole.1);
+        let s = ui.spot(a, &whole.0, ROUND, whole.1);
         s.alt = Act::Open(What::Menu(Menu::Bar));
         s.detail = detail(st, i);
         s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill() == Pill::Shot);
@@ -159,7 +167,18 @@ pub fn load_color(c: &Palette, v: f32) -> Color {
     } else if v > 0.8 {
         c.warn
     } else {
-        c.accent
+        c.text
+    }
+}
+/// A ring of dots with the last lit one in the signal colour.
+#[allow(clippy::too_many_arguments)]
+pub fn dial(p: &smooth_compose::Painter, c: &Palette, x: f32, y: f32, radius: f32, width: f32, v: f32, load: f32) {
+    p.ring(x, y, radius, width, v, c.accent, load_track(c, load));
+    let n = (std::f32::consts::TAU * radius / (width * 1.5)).round();
+    let lit = (n * v.clamp(0.0, 1.0)).round();
+    if lit > 1.0 {
+        // The same ring again over all but its last dot.
+        p.ring(x, y, radius, width, (lit - 1.0) / n, load_color(c, load), Color::WHITE.alpha(0.0));
     }
 }
 /// The empty part next to it. That is all there is to see of a limit with nothing left, so it has to say so.
@@ -185,21 +204,21 @@ pub fn speed(v: f64) -> String {
 fn gauge(f: &mut Flow, v: f32, glyph: char) {
     let c = f.c;
     f.add(24.0, |ui, r| {
-        ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, v, load_color(&c, v), c.track);
+        dial(ui.p, &c, r.cx(), r.cy(), 11.5, 2.4, v, v);
         ui.p.icon(glyph, r, 10.0, c.dim);
     });
 }
 
 pub fn sky_glyph(s: Sky, day: bool) -> &'static str {
     match s {
-        Sky::Clear if day => "☀️",
+        Sky::Clear if day => "☀",
         Sky::Clear => "🌙",
         Sky::Partly if day => "⛅",
-        Sky::Partly | Sky::Cloudy => "☁️",
-        Sky::Fog => "🌫️",
-        Sky::Rain => "🌧️",
-        Sky::Snow => "🌨️",
-        Sky::Storm => "⛈️",
+        Sky::Partly | Sky::Cloudy => "☁",
+        Sky::Fog => "🌫",
+        Sky::Rain => "🌧",
+        Sky::Snow => "🌨",
+        Sky::Storm => "⛈",
     }
 }
 pub fn degrees(st: &State, t: f32) -> String {
@@ -285,9 +304,9 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             };
             if let Some(w) = &st.weather {
                 chunk(f, tr("Weather"), degrees(st, w.temp), Act::Toggle(What::Weather), &mut |f| {
-                    f.text(sky_glyph(w.sky, w.day), 14.0, 400, c.text);
+                    f.add(20.0, |ui, r| ui.p.symbol(sky_glyph(w.sky, w.day), r, 17.0, c.text));
                     f.gap(5.0);
-                    f.text(&degrees(st, w.temp), 13.0, 600, c.text);
+                    f.figure(&degrees(st, w.temp), "");
                 });
             }
             let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
@@ -312,9 +331,9 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             });
             let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
             chunk(f, tr("Home"), now, Act::Toggle(What::Home), &mut |f| {
-                f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);
+                f.text(&format!("{} {}", weekday_short(day.weekday()), day.d).to_uppercase(), 12.0, 400, c.dim);
                 f.gap(7.0);
-                f.sized(&st.clock(minutes(st.now)), &st.clock(20 * 60), 13.5, 600, c.text);
+                f.figure(&st.clock(minutes(st.now)), &st.clock(20 * 60));
             });
             f.gap(6.0);
             return;
@@ -328,7 +347,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             let v = if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 };
             gauge(f, v, g::MEMORY);
             f.gap(8.0);
-            f.sized(&percent(v), "88%", 13.0, 600, c.text);
+            f.figure(&percent(v), "88%");
             f.gap(6.0);
             f.sized(&bytes(s.mem_used), &bytes(s.mem_total), 12.5, 400, c.dim);
         }
@@ -336,14 +355,17 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             let v = st.stats.cpu;
             f.icon(g::CPU, 15.0, c.dim);
             f.gap(7.0);
-            f.sized(&percent(v), "88%", 13.0, 600, c.text);
+            f.figure(&percent(v), "88%");
             f.gap(8.0);
-            f.add(52.0, |ui, r| {
+            f.add(56.0, |ui, r| {
                 let mut h: Vec<f32> = st.cpu.iter().copied().collect();
-                while h.len() < 30 {
+                while h.len() < 28 {
                     h.insert(0, 0.0);
                 }
-                ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, load_color(&c, v), true);
+                // Quiet loads fill the height too, or there would be nothing but a flat line.
+                let peak = h.iter().copied().fold(0.5, f32::max);
+                h.iter_mut().for_each(|v| *v /= peak);
+                ui.p.columns(rect(r.x, 10.0, r.w, r.h - 20.0), 4.0, &h[h.len() - 28..], load_color(&c, v).alpha(0.8), c.accent, c.track.alpha(0.0));
             });
         }
         Island::Disk => {
@@ -353,14 +375,14 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     let v = if d.total > 0 { 1.0 - d.free as f32 / d.total as f32 } else { 0.0 };
                     gauge(f, v, g::DISK);
                     f.gap(8.0);
-                    f.text(&bytes(d.free), 13.0, 600, c.text);
+                    f.figure(&bytes(d.free), "");
                     f.gap(5.0);
                     f.text(tr("free"), 12.5, 400, c.dim);
                 }
                 DiskShows::Activity => {
                     gauge(f, d.busy, g::DISK);
                     f.gap(8.0);
-                    f.sized(&percent(d.busy), "88%", 13.0, 600, c.text);
+                    f.figure(&percent(d.busy), "88%");
                 }
             }
         }
@@ -392,13 +414,13 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 let shown = cfg.shown(v);
                 f.gap(if any { 12.0 } else { 0.0 });
                 any = true;
-                f.add(20.0, |ui, r| ui.p.ring(r.cx(), r.cy(), 8.5, 3.0, shown, load_color(&c, v), load_track(&c, v)));
+                f.add(20.0, |ui, r| dial(ui.p, &c, r.cx(), r.cy(), 8.8, 2.4, shown, v));
                 f.gap(7.0);
                 if cfg.detail == Detail::Names {
                     f.text(&p.name, 12.5, 400, c.dim);
                     f.gap(5.0);
                 }
-                f.sized(&percent(shown), "88%", 13.0, 600, c.text);
+                f.figure(&percent(shown), "88%");
             }
             if !any {
                 f.icon(g::BOLT, 14.0, c.dim);
@@ -410,13 +432,13 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             let today = st.github.iter().find(|d| d.0 == day).map_or(0, |d| d.2);
             f.icon(g::CODE, 14.0, c.dim);
             f.gap(8.0);
-            f.text(&today.to_string(), 13.0, 600, c.text);
+            f.figure(&today.to_string(), "");
             f.gap(5.0);
             f.text(tr("today"), 12.5, 400, c.dim);
             f.gap(9.0);
             for i in (0..7).rev() {
                 let level = st.github.iter().find(|d| d.0 == day.add(-i)).map_or(0, |d| d.1);
-                f.add(10.0, |ui, r| ui.p.fill(r.center(10.0, 10.0), 3.0, level_color(&c, level)));
+                f.add(8.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.4, level_color(&c, level)));
                 f.gap(if i > 0 { 3.0 } else { 0.0 });
             }
         }
@@ -426,15 +448,15 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.gap(3.0);
             }
             f.gap(5.0);
-            f.text(&span(st.screen.total(day)), 13.0, 600, c.text);
+            f.figure(&span(st.screen.total(day)), "");
         }
         Island::Wallpaper => {
             f.x = 5.0;
             f.add(74.0, |ui, r| {
                 let r = r.inset(0.0, 5.0);
                 match &st.wallpaper {
-                    Some(b) => ui.p.image(b, r, r.h / 2.0, 1.0),
-                    None => ui.p.fill(r, r.h / 2.0, c.track),
+                    Some(b) => ui.p.image(b, r, 8.0, 1.0),
+                    None => ui.p.fill(r, 8.0, c.track),
                 }
             });
             f.gap(5.0);
@@ -483,7 +505,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             let icon = rect(r.cx() - icon / 2.0, r.cy() - icon / 2.0 - 1.0, icon, icon);
             let key = st.cfg.bar.icons.get(&t.id).unwrap_or(&t.id);
             let draw = match ui.st.icon(key) {
-                Some(b) => Drawn::Icon(b, 1.0),
+                Some(b) => Drawn::Icon(ui.st.plain(b), 1.0),
                 None => Drawn::Letter(name),
             };
             ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, magnify: true });
@@ -559,7 +581,7 @@ fn pill(f: &mut Flow, st: &State) {
             f.gap(18.0);
             f.add(8.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.5, c.accent));
             f.gap(9.0);
-            f.text(&greeting(st), 13.5, 600, c.text);
+            f.figure(&greeting(st), "");
             f.gap(20.0);
         }
         Pill::Agents => {
@@ -623,11 +645,11 @@ fn pill(f: &mut Flow, st: &State) {
             let left = t.left().as_secs_f32();
             f.gap(10.0);
             f.add(28.0, |ui, r| {
-                ui.p.ring(r.cx(), r.cy(), 12.0, 3.0, left / t.total.max(1) as f32, c.accent, c.track);
+                ui.p.ring(r.cx(), r.cy(), 12.5, 2.6, left / t.total.max(1) as f32, c.accent, c.track);
                 ui.p.icon(if t.focus { g::FOCUS } else { g::TIMER }, r, 11.0, c.dim);
             });
             f.gap(10.0);
-            f.sized(&countdown(left.ceil() as i64), &countdown(t.total), 15.0, 600, c.text);
+            f.figure(&countdown(left.ceil() as i64), &countdown(t.total));
             f.gap(8.0);
             f.text(
                 if t.paused.is_some() {
@@ -699,7 +721,7 @@ fn pill(f: &mut Flow, st: &State) {
             f.gap(18.0);
             f.icon(g::KEY, 14.0, c.dim);
             f.gap(9.0);
-            f.text(&spaced(&k.digits), 16.0, 600, c.text);
+            f.figure(&spaced(&k.digits), "");
             f.gap(10.0);
             f.icon(if k.copied { g::CHECK } else { g::COPY }, 14.0, if k.copied { c.good } else { c.dim });
             f.gap(18.0);
@@ -710,12 +732,10 @@ fn pill(f: &mut Flow, st: &State) {
             f.icon(volume_glyph(st), 16.0, c.text);
             f.gap(12.0);
             f.add(130.0, |ui, r| {
-                let b = rect(r.x, r.cy() - 3.0, r.w, 6.0);
-                ui.p.fill(b, 3.0, c.track);
-                ui.p.fill(rect(b.x, b.y, (b.w * v).max(if v > 0.0 { 6.0 } else { 0.0 }), b.h), 3.0, c.accent);
+                ui.p.meter(rect(r.x, r.cy() - 5.5, r.w, 11.0), v, c.text, c.track);
             });
             f.gap(12.0);
-            f.sized(&percent(v), "100%", 13.0, 600, c.text);
+            f.figure(&percent(v), "100%");
             f.gap(16.0);
         }
         Pill::Next(start, title) => {

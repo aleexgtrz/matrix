@@ -147,19 +147,20 @@ pub struct Palette {
 
 impl Palette {
     pub fn new(dark: bool, accent: Color, strength: f32) -> Self {
-        let (h, _, _) = accent.hsl();
         let strength = strength.clamp(0.3, 0.95);
-        let on_accent = if accent.contrast(rgb(0x101014)) >= accent.contrast(Color::WHITE) { rgb(0x101014) } else { Color::WHITE };
+        // White as soon as it can be read there: that is how a signal colour looks lit.
+        let on_accent = if accent.contrast(Color::WHITE) > 3.2 { Color::WHITE } else { rgb(0x101014) };
         if dark {
-            let base = Color::from_hsl(h, 0.16, 0.075);
-            let deep = Color::from_hsl(h, 0.20, 0.055);
+            // Graphite, whatever the accent: the only colour comes from what is lit.
+            let base = rgb(0x15191b);
+            let deep = rgb(0x0b0e10);
             Self {
                 dark,
-                text: rgb(0xf6f6f8),
-                dim: Color::WHITE.alpha(0.66),
+                text: rgb(0xf4f3ef),
+                dim: Color::WHITE.alpha(0.62),
                 faint: Color::WHITE.alpha(0.42),
-                card: Color::WHITE.alpha(0.065),
-                track: Color::WHITE.alpha(0.12),
+                card: Color::WHITE.alpha(0.045),
+                track: Color::WHITE.alpha(0.15),
                 well: Color::WHITE.alpha(0.065),
                 raised: Color::WHITE.alpha(0.17),
                 glow: Color::WHITE.alpha(0.065),
@@ -167,16 +168,16 @@ impl Palette {
                 accent,
                 on_accent,
                 tint: (base.alpha(strength), deep.alpha((strength + 0.08).min(0.97))),
-                solid: Color::from_hsl(h, 0.10, 0.09),
-                rim: Color::WHITE.alpha(0.16),
-                good: rgb(0x4ade80),
-                warn: rgb(0xfbbf24),
-                bad: rgb(0xf87171),
+                solid: rgb(0x101416),
+                rim: Color::WHITE.alpha(0.13),
+                good: rgb(0x5fd38a),
+                warn: rgb(0xff9f45),
+                bad: rgb(0xff5a3c),
             }
         } else {
             // White glass needs more body than black, or a dark wallpaper makes it look dirty.
             let strength = 1.0 - (1.0 - strength) * 0.62;
-            let base = Color::from_hsl(h, 0.30, 0.97);
+            let base = rgb(0xf3f1ec);
             let mut accent = accent;
             while accent.contrast(Color::WHITE) < 4.5 {
                 accent = accent.mix(Color::BLACK, 0.06);
@@ -194,8 +195,8 @@ impl Palette {
                 line: Color::BLACK.alpha(0.08),
                 accent,
                 on_accent: Color::WHITE,
-                tint: (base.alpha(strength), base.mix(Color::from_hsl(h, 0.35, 0.9), 0.6).alpha((strength + 0.06).min(0.97))),
-                solid: Color::from_hsl(h, 0.16, 0.95),
+                tint: (base.alpha(strength), base.mix(rgb(0xddd9d1), 0.6).alpha((strength + 0.06).min(0.97))),
+                solid: rgb(0xeeece6),
                 rim: Color::WHITE.alpha(0.7),
                 good: rgb(0x16a34a),
                 warn: rgb(0xb45309),

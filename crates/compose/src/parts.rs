@@ -118,7 +118,7 @@ impl Frame {
     }
 }
 
-/// Bars that dance to the music.
+/// Columns of dots that dance to the music.
 pub struct Wave {
     pub visual: ShapeVisual,
     props: CompositionPropertySet,
@@ -134,22 +134,26 @@ impl Wave {
         visual.SetOffset(v3(r.x, r.y))?;
         let props = c.CreatePropertySet()?;
         let step = r.w / BAR.len() as f32;
-        let w = (step * 0.62).round().max(2.0);
+        let gap = (step * 0.8).round().max(3.0);
+        let rows = (r.h / gap) as usize;
         let mut shapes = vec![];
         for (i, n) in BAR.iter().enumerate() {
             props.InsertScalar(n, 0.0)?;
-            let geo = c.CreateRoundedRectangleGeometry()?;
-            geo.SetCornerRadius(v2(w / 2.0, w / 2.0))?;
-            let x = (i as f32 * step + (step - w) / 2.0).round();
-            let tall = format!("({w} + ({} - {w}) * p.{n})", r.h);
-            for (name, e) in [(h!("Size"), format!("Vector2({w}, {tall})")), (h!("Offset"), format!("Vector2({x}, ({} - {tall}) / 2)", r.h))] {
-                let e = c.CreateExpressionAnimationWithExpression(&HSTRING::from(e))?;
-                e.SetReferenceParameter(h!("p"), &props)?;
-                geo.StartAnimation(name, &e)?;
+            for k in 0..rows {
+                let geo = c.CreateEllipseGeometry()?;
+                geo.SetRadius(v2(gap * 0.38, gap * 0.38))?;
+                let s = c.CreateSpriteShapeWithGeometry(&geo)?;
+                s.SetOffset(v2(((i as f32 + 0.5) * step).round() - 0.5, r.h - (k as f32 + 0.5) * gap))?;
+                // The lowest is always there; the others swell as the sound reaches them.
+                if k > 0 {
+                    let v = format!("Clamp(p.{n} * {rows} - {k} + 0.5, 0, 1)");
+                    let e = c.CreateExpressionAnimationWithExpression(&HSTRING::from(format!("Vector2({v}, {v})")))?;
+                    e.SetReferenceParameter(h!("p"), &props)?;
+                    s.StartAnimation(h!("Scale"), &e)?;
+                }
+                visual.Shapes()?.Append(&s)?;
+                shapes.push(s);
             }
-            let s = c.CreateSpriteShapeWithGeometry(&geo)?;
-            visual.Shapes()?.Append(&s)?;
-            shapes.push(s);
         }
         let w = Wave { visual, props, shapes };
         w.color(gfx, col)?;
