@@ -124,7 +124,7 @@ pub fn text_cursor(on: bool) {
 }
 
 fn call_message() -> u32 {
-    unsafe { RegisterWindowMessageW(w!("MatrizShellCall")) }
+    unsafe { RegisterWindowMessageW(w!("MatrixShellCall")) }
 }
 
 unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -283,8 +283,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
     }
 }
 
-pub const CLASS: PCWSTR = w!("MatrizShell");
-const HOST: PCWSTR = w!("MatrizShellHost");
+pub const CLASS: PCWSTR = w!("MatrixShell");
+const HOST: PCWSTR = w!("MatrixShellHost");
 
 pub fn register() -> Result<()> {
     unsafe {

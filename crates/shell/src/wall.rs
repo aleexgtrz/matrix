@@ -1102,7 +1102,7 @@ fn measure(w: usize, h: usize) -> (usize, usize, usize) {
 pub fn sample() -> Track {
     Track {
         app: String::new(),
-        title: "Matriz".into(),
+        title: "Matrix".into(),
         artist: String::new(),
         cover: None,
         playing: true,

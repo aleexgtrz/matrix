@@ -36,8 +36,8 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup update stable --no-self-update && rustup default stable
       - run: cargo build --release --locked -p smooth-shell
-      - run: target\release\matriz.exe --version
+      - run: target\release\matrix.exe --version
       - uses: actions/upload-artifact@v4
         with:
-          name: matriz-x64
-          path: target/release/matriz.exe
+          name: matrix-x64
+          path: target/release/matrix.exe

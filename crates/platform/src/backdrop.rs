@@ -10,7 +10,7 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-const CLASS: PCWSTR = w!("MatrizBackdrop");
+const CLASS: PCWSTR = w!("MatrixBackdrop");
 
 pub struct Canvas {
     window: HWND,
