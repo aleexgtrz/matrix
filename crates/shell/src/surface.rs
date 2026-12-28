@@ -1,12 +1,12 @@
 //! A piece of glass together with what is in it. Painting happens only here; everything that
 //! moves is handed to the compositor.
 use crate::state::{Field, State, What};
-use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
+use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui, COVER};
 use crate::views;
 use smooth_compose::glass::{fade, go, scale, zoom};
 use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Wave};
 use smooth_compose::play;
-use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
+use smooth_compose::{Bitmap, Gfx, Glass, GlassStyle, Layer, Shape};
 use smooth_core::color::Color;
 use smooth_core::config::Edge;
 use smooth_core::{rect, Rect};
@@ -777,6 +777,18 @@ impl Page {
     }
 }
 
+/// The picture of a song. It outlives the page, so it can grow with the glass.
+struct Cover {
+    /// Moves along with the resting point of the glass.
+    root: ContainerVisual,
+    pic: Layer,
+    of: Rc<Bitmap>,
+    /// From the resting point, in pixels.
+    at: Rect,
+}
+/// It is painted once at this size and scaled from there.
+const COVER_SIDE: f32 = 96.0;
+
 pub struct Surface {
     pub what: What,
     key: views::Key,
@@ -785,6 +797,7 @@ pub struct Surface {
     pub glass: Glass,
     pub page: Page,
     old: Vec<(Page, Instant)>,
+    cover: Option<Cover>,
     /// Where it is or is heading, in units of the interface.
     pub rect: Rect,
 }
@@ -798,10 +811,49 @@ impl Surface {
         }
         glass.style(style, &cx.st.pal)?;
         glass.set_anchor(anchor.0, anchor.1)?;
-        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
+        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], cover: None, rect: r };
         s.glass.move_to(s.shape(cx, r), None)?;
         s.page.paint(cx, &s.glass, what, r, false)?;
+        s.cover(cx, None, true)?;
         Ok(s)
+    }
+    /// Bring the picture of the song where the page wants it, with the same spring as the glass.
+    fn cover(&mut self, cx: &Cx, spring: Option<Spring>, first: bool) -> Result<()> {
+        let k = cx.scale;
+        let (ax, ay) = self.glass.anchor();
+        let size = px(self.rect, k);
+        let want = self.page.out.cover.clone().map(|(b, r)| (b, px(r, k).offset(-size.w * ax, -size.h * ay)));
+        let time = if first { Duration::ZERO } else { cx.motion.content_in() };
+        if self.cover.as_ref().is_some_and(|c| want.as_ref().is_none_or(|w| !Rc::ptr_eq(&w.0, &c.of))) {
+            let c = self.cover.take().unwrap();
+            let out = cx.motion.content_out();
+            fade(&c.root, None, 0.0, out, Duration::ZERO)?;
+            self.page.gone.push((self.glass.above.clone(), c.root.cast()?, Instant::now() + out));
+        }
+        let Some((of, at)) = want else { return Ok(()) };
+        let fresh = self.cover.is_none();
+        if fresh {
+            let root = cx.gfx.compositor.CreateContainerVisual()?;
+            let pic = cx.gfx.layer()?;
+            root.Children()?.InsertAtTop(&pic.visual)?;
+            self.glass.pin(&root, 0.0, 0.0)?;
+            self.glass.above.Children()?.InsertAtBottom(&root)?;
+            fade(&root, (!time.is_zero()).then_some(0.0), 1.0, time, Duration::ZERO)?;
+            self.cover = Some(Cover { root, pic, of, at });
+        }
+        let c = self.cover.as_mut().unwrap();
+        if fresh || c.pic.stale() {
+            c.pic.paint(COVER_SIDE, COVER_SIDE, k, |p| p.image(&c.of, p.area(), COVER_SIDE * COVER, 1.0))?;
+            c.pic.stretch()?;
+            c.pic.visual.SetSize(Vector2 { X: COVER_SIDE * k, Y: COVER_SIDE * k })?;
+        }
+        if fresh || c.at != at {
+            let spring = spring.filter(|_| !fresh);
+            c.at = at;
+            glide(&c.pic.visual, at.x, at.y, spring)?;
+            scale(&c.pic.visual, None, at.w / (COVER_SIDE * k), spring, Duration::ZERO)?;
+        }
+        Ok(())
     }
     fn shape(&self, cx: &Cx, r: Rect) -> Shape {
         Shape { rect: px(r, cx.scale), radius: views::radius(&self.what, r.h) * cx.scale }
@@ -853,6 +905,7 @@ impl Surface {
             self.page.paint(cx, &self.glass, what, r, false)?;
         }
         self.rect = r;
+        self.cover(cx, spring, false)?;
         self.glass.move_to(self.shape(cx, r), spring)
     }
     /// Colours or sizes changed: start over, without a transition.
@@ -867,7 +920,10 @@ impl Surface {
             b.resume(cx, &self.what, old.scroll)?;
         }
         std::mem::replace(&mut self.page, next).remove(&self.glass);
-        Ok(())
+        if let Some(c) = self.cover.take() {
+            let _ = self.glass.above.Children().and_then(|v| v.Remove(&c.root));
+        }
+        self.cover(cx, None, true)
     }
     /// A point of the overlay as a point of the page, if it is on this glass.
     pub fn local(&self, x: f32, y: f32) -> Option<(f32, f32)> {

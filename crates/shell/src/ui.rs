@@ -164,12 +164,22 @@ pub struct Out {
     /// The selection frame; it glides between places.
     pub ring: Option<(Rect, f32)>,
     pub sprites: Vec<Sprite>,
+    /// The picture of the song. It is one and the same thing on an island and in the panel it turns into.
+    pub cover: Option<(Rc<Bitmap>, Rect)>,
     pub wave: Option<(Rect, Color)>,
     pub thumbs: Vec<(isize, Rect)>,
     /// Text too long for its place: it scrolls by.
     pub marquee: Option<(Rect, String, TextStyle)>,
     /// Text fields: where the text starts, how wide it is, its size.
     pub edits: Vec<(Field, Rect, f32)>,
+}
+
+/// How round the picture of a song is, as a part of its side.
+pub const COVER: f32 = 0.2;
+pub fn draw_cover(p: &Painter, out: &Out) {
+    if let Some((b, r)) = &out.cover {
+        p.image(b, *r, r.w * COVER, 1.0);
+    }
 }
 
 pub struct Ui<'a, 'p> {
@@ -310,8 +320,11 @@ impl<'a, 'p> Ui<'a, 'p> {
         }
     }
     pub fn field(&mut self, r: Rect, f: Field, placeholder: &str, glyph: Option<char>, size: f32) {
-        let on = self.st.field == Some(f);
-        self.p.fill(r, (r.h / 2.0).min(10.0), if on { self.c.raised } else { self.c.well });
+        self.p.fill(r, (r.h / 2.0).min(10.0), self.c.card);
+        self.bare_field(r, f, placeholder, glyph, size);
+    }
+    /// A field with nothing behind it.
+    pub fn bare_field(&mut self, r: Rect, f: Field, placeholder: &str, glyph: Option<char>, size: f32) {
         let mut a = r.inset(14.0, 0.0);
         if let Some(gl) = glyph {
             self.p.icon(gl, a.cut_left(18.0), 15.0, self.c.dim);

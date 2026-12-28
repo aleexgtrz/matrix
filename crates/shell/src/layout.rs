@@ -25,7 +25,9 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     let passing = items.iter().find(|i| i.kind == Island::Pill).map(|i| i.w).filter(|_| st.pill_floats() && !opens);
     items.retain(|i| match i.kind {
         Island::Pill => opens || passing.is_none() && i.w > 0.0,
-        Island::Tray | Island::Music => i.w > 0.0,
+        // An open player stays when the song is over.
+        Island::Music => i.w > 0.0 || grown.is_some_and(|g| g.0 == Island::Music),
+        Island::Tray => i.w > 0.0,
         _ => true,
     });
     // The apps take what the others leave.
@@ -39,7 +41,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         }
         // Too tight: apps matter more than the widgets, and those furthest from the pill go first.
         let far = |i: &Item<Island>| order.iter().position(|o| *o == i.kind).unwrap_or(mid).abs_diff(mid);
-        let Some(out) = items.iter().filter(|i| !i.kind.fixed()).max_by_key(|i| far(i)).map(|i| i.kind) else { break };
+        let Some(out) = items.iter().filter(|i| !i.kind.fixed() && grown.is_none_or(|g| g.0 != i.kind)).max_by_key(|i| far(i)).map(|i| i.kind) else { break };
         items.retain(|i| i.kind != out);
     }
     for i in items.iter_mut().filter(|i| i.kind == Island::Apps) {
@@ -137,14 +139,8 @@ mod tests {
     fn shared() -> Shared {
         Gfx::fonts().unwrap()
     }
-    #[test]
-    fn music_has_its_own_island_only_while_there_is_some() {
-        use crate::state::Pill;
-        let sh = shared();
-        let (mut ctx, mut st) = screen(1920.0, 1080.0);
-        let there = |st: &State, ctx: &mut Ctx| islands(st, &sh, ctx, None).iter().any(|(i, r)| *i == Island::Music && r.w > 0.0);
-        assert!(!there(&st, &mut ctx));
-        st.track = Some(smooth_platform::media::Track {
+    fn sample() -> smooth_platform::media::Track {
+        smooth_platform::media::Track {
             app: String::new(),
             title: "Song".into(),
             artist: String::new(),
@@ -157,8 +153,35 @@ mod tests {
             can_prev: false,
             can_seek: false,
             sources: 1,
-        });
+        }
+    }
+    #[test]
+    fn music_has_its_own_island_only_while_there_is_some() {
+        use crate::state::Pill;
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        let there = |st: &State, ctx: &mut Ctx| islands(st, &sh, ctx, None).iter().any(|(i, r)| *i == Island::Music && r.w > 0.0);
+        assert!(!there(&st, &mut ctx));
+        st.track = Some(sample());
         assert!(there(&st, &mut ctx) && st.pill() != Pill::Media);
+        // It turns into the player where it stands, and that stays when the song is over.
+        let place = |v: Vec<(Island, Rect)>| v.into_iter().find(|i| i.0 == Island::Music).unwrap().1;
+        let small = place(islands(&st, &sh, &mut ctx, None));
+        let track = st.track.take();
+        for t in [track, None] {
+            let playing = t.is_some();
+            st.track = t;
+            let v = islands(&st, &sh, &mut ctx, Some((Island::Music, (456.0, 182.0))));
+            assert!(v.windows(2).all(|p| p[0].1.right() + GAP <= p[1].1.x));
+            let r = place(v);
+            assert_eq!((r.w, r.h, r.bottom()), (456.0, 182.0, small.bottom()));
+            assert!(!playing || r.x <= small.x && r.right() >= small.right());
+            if playing {
+                continue;
+            }
+            assert!(!there(&st, &mut ctx));
+        }
+        st.track = Some(sample());
         st.cfg.bar.order.retain(|i| *i != Island::Music);
         assert!(!there(&st, &mut ctx) && st.pill() == Pill::Media);
     }
@@ -224,7 +247,7 @@ mod tests {
     fn neighbours_make_room_for_an_open_panel() {
         let sh = shared();
         for (w, h) in [(1920.0, 1080.0), (2560.0, 1440.0), (1366.0, 768.0), (1080.0, 1920.0)] {
-            for grown in [None, Some((Island::Pill, (456.0, 700.0))), Some((Island::Status, (384.0, 500.0)))] {
+            for grown in [None, Some((Island::Pill, (456.0, 700.0))), Some((Island::Status, (384.0, 500.0))), Some((Island::Apps, (640.0, 700.0)))] {
                 let (mut ctx, st) = screen(w, h);
                 let v = islands(&st, &sh, &mut ctx, grown);
                 assert_eq!(v.iter().any(|i| i.0 == Island::Pill), grown.is_some_and(|g| g.0 == Island::Pill));

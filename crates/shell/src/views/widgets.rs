@@ -3,7 +3,7 @@ use super::bar::*;
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::{Count, Island, Seat};
-use smooth_core::date::{Date, DAY};
+use smooth_core::date::{countdown, Date, DAY};
 use smooth_core::i18n::{capital, plural, span, tr, weekday, weekday_short};
 use smooth_core::usage::{seats, Plan, Window};
 use smooth_core::{rect, Rect};
@@ -27,7 +27,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             (cols * 236.0 + 20.0, (n.div_ceil(4) as f32 * 176.0 + 20.0 + keys).min(max))
         }
         What::Widget(i) => match i {
-            Island::Music => (456.0, PAD * 2.0 + 30.0 + super::home::PLAYER_H),
+            Island::Music => (420.0, if st.track.as_ref().is_some_and(|t| t.duration > 0.0) { 188.0 } else { 154.0 }),
             Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
@@ -68,14 +68,10 @@ pub fn draw(ui: &mut Ui, w: &What) {
         _ => return,
     };
     match i {
-        Island::Music => {
-            let from = st.track.as_ref().map_or(String::new(), |t| st.app_name(&t.app));
-            title(ui, &mut a, tr("Music"), &from);
-            match st.track {
-                Some(_) => super::home::media(ui, a),
-                None => ui.empty(a, g::VOLUME[2], tr("Nothing here yet"), ""),
-            }
-        }
+        Island::Music => match &st.track {
+            Some(t) => player(ui, a, t),
+            None => ui.empty(a, g::VOLUME[2], tr("Nothing here yet"), ""),
+        },
         Island::Memory => {
             let s = &st.stats;
             let v = if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 };
@@ -163,6 +159,74 @@ pub fn draw(ui: &mut Ui, w: &What) {
             }
         }
         _ => {}
+    }
+}
+
+/// What the island of the music turns into: the same things, larger, straight on the glass.
+fn player(ui: &mut Ui, mut a: Rect, t: &smooth_platform::media::Track) {
+    let (st, c) = (ui.st, ui.c);
+    let tint = music_color(st);
+    if st.cfg.look.album_colour {
+        ui.p.fill_gradient(ui.p.area(), 18.0, &[(0.0, tint.alpha(0.26)), (1.0, tint.alpha(0.07))], true);
+    }
+    let mut top = a.cut_top(64.0);
+    let cover = top.cut_left(64.0);
+    match &st.cover {
+        Some(k) => ui.out.cover = Some((k.1.clone(), cover)),
+        None => {
+            ui.p.fill(cover, cover.w * COVER, c.track);
+            ui.picture(&IconRef::App(t.app.clone()), cover.center(36.0, 36.0));
+        }
+    }
+    top.cut_left(14.0);
+    ui.out.wave = Some((top.cut_right(26.0).center(26.0, 16.0), tint));
+    top.cut_right(14.0);
+    let artist = if t.artist.is_empty() { tr("Unknown artist") } else { &t.artist };
+    let name = rect(top.x, top.cy() - 22.0, top.w, 23.0);
+    let style = Ui::style(16.0, 600, c.text, smooth_compose::Align::Left);
+    if ui.p.measure(&t.title, 16.0, 600) > name.w && st.cfg.look.marquee && st.look.animations {
+        ui.out.marquee = Some((name, t.title.clone(), style));
+    } else {
+        ui.p.text(&t.title, name, style);
+    }
+    ui.text(artist, rect(top.x, top.cy() + 2.0, top.w, 19.0), 13.0, 400, c.dim);
+    if let Some(act) = super::home::player_target(st, &t.app) {
+        let s = ui.spot(rect(cover.x, cover.y, top.right() - cover.x, cover.h), tr("Open"), 13.0, act);
+        s.detail = t.title.clone();
+    }
+    if t.duration > 0.0 {
+        a.cut_top(16.0);
+        let mut r = a.cut_top(18.0);
+        let (now, w) = (t.now(), if t.duration >= 3600.0 { 62.0 } else { 48.0 });
+        ui.text(&countdown(now as i64), r.cut_left(w), 11.5, 400, c.dim);
+        ui.right(&format!("-{}", countdown((t.duration - now) as i64)), r.cut_right(w + 4.0), 11.5, 400, c.dim);
+        let v = (now / t.duration).clamp(0.0, 1.0) as f32;
+        let bar = rect(r.x, r.cy() - 2.5, r.w, 5.0);
+        ui.p.meter(bar, v, c.text, c.track);
+        if t.can_seek {
+            ui.p.circle(bar.x + bar.w * v, bar.cy(), 4.5, tint);
+            let s = ui.spot(r, tr("Position"), 0.0, Act::Slide(Slide::Seek));
+            s.role = Role::Slider;
+            s.glow = None;
+            s.value = v;
+        }
+    }
+    // The keys, as large as a thumb would like them. One that does nothing now is only a shadow.
+    let keys = a.cut_bottom(42.0);
+    let at = |x: f32, side: f32| rect(keys.cx() + x - side / 2.0, keys.cy() - side / 2.0, side, side);
+    let (glyph, label) = if t.playing { (g::PAUSE, tr("Pause")) } else { (g::PLAY, tr("Play")) };
+    for (r, size, glyph, label, cmd, on) in [
+        (at(-78.0, 40.0), 21.0, g::PREV, tr("Previous"), Cmd::Prev, t.can_prev),
+        (at(0.0, 42.0), 28.0, glyph, label, Cmd::Toggle, true),
+        (at(78.0, 40.0), 21.0, g::NEXT, tr("Next"), Cmd::Next, t.can_next),
+    ] {
+        ui.p.icon(glyph, r, size, if on { c.text } else { c.track });
+        if on {
+            ui.spot(r, label, r.h / 2.0, Act::Media(cmd));
+        }
+    }
+    if t.sources > 1 {
+        ui.icon_button(rect(keys.right() - 34.0, keys.cy() - 17.0, 34.0, 34.0), g::CAST, tr("Another player"), Act::Media(Cmd::Other));
     }
 }
 

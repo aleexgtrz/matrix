@@ -46,18 +46,17 @@ pub struct Cargo {
 
 /// Which island a panel grows out of, if it does.
 pub fn grows_from(st: &State, w: &What) -> Option<Island> {
-    if st.cfg.bar.floating_panels {
-        None
-    } else {
-        panel_owner(w)
-    }
+    // Music that is not on the bar has nothing to grow out of.
+    panel_owner(w).filter(|i| !st.cfg.bar.floating_panels && (*i != Island::Music || st.music_apart()))
 }
 
 /// The island that normally expands, even when the panel is set to float.
 pub fn panel_owner(w: &What) -> Option<Island> {
     match w {
-        What::Start | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
+        What::Start => Some(Island::Apps),
+        What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
         What::Home | What::Quick(_) => Some(Island::Status),
+        What::Widget(Island::Music) => Some(Island::Music),
         _ => None,
     }
 }
@@ -997,12 +996,14 @@ mod tests {
         let mut st = State::new(Default::default(), look);
         for floating in [false, true, false] {
             st.cfg.bar.floating_panels = floating;
-            for what in [What::Start, What::Clips, What::Code, What::Shot, What::Update] {
+            assert_eq!(grows_from(&st, &What::Start), (!floating).then_some(Island::Apps));
+            for what in [What::Clips, What::Code, What::Shot, What::Update] {
                 assert_eq!(grows_from(&st, &what), (!floating).then_some(Island::Pill));
             }
             for what in [What::Home, What::Quick(Quick::Main)] {
                 assert_eq!(grows_from(&st, &what), (!floating).then_some(Island::Status));
             }
+            assert_eq!(grows_from(&st, &What::Widget(Island::Music)), (!floating).then_some(Island::Music));
             assert_eq!(grows_from(&st, &What::Widget(Island::Github)), None);
         }
     }

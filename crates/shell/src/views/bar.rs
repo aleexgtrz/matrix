@@ -17,6 +17,8 @@ pub const PILL_H: f32 = H;
 pub const SLOT: f32 = 42.0;
 /// Corners of the islands.
 pub const ROUND: f32 = 12.0;
+/// Highlights on it: 4 from its edge, so their corners run in parallel.
+const INNER: f32 = ROUND - 4.0;
 /// The size of figures on the bar: just large enough to be made of dots.
 const FIGURE: f32 = 18.0;
 /// On a narrower screen the search is only its icon.
@@ -296,7 +298,7 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
         f.add(36.0, |ui, r| {
             let q = r.center(36.0, 32.0);
             ui.center(&format!("+{}", pins.len() - visible), q, 12.0, 600, ui.c.dim);
-            ui.spot(q, tr("In the background"), 11.0, Act::Open(What::Quick(Quick::Main)));
+            ui.spot(q, tr("In the background"), INNER, Act::Open(What::Quick(Quick::Main)));
         });
     }
     f.gap(5.0);
@@ -330,7 +332,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.gap(9.0);
                 let r = rect(from, 4.0, f.x - from, f.h - 8.0);
                 if let Some(ui) = &mut f.ui {
-                    let s = ui.spot(r, label, 16.0, act);
+                    let s = ui.spot(r, label, INNER, act);
                     s.alt = Act::Open(What::Menu(Menu::Bar));
                     s.detail = detail;
                 }
@@ -506,7 +508,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     f.add(SLOT, |ui, r| {
         let a = r.center(36.0, 32.0);
         ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw: Drawn::Mark, magnify: true });
-        let s = ui.spot(a, tr("Start"), 11.0, Act::Toggle(What::Start));
+        let s = ui.spot(a, tr("Start"), INNER, Act::Toggle(What::Start));
         s.alt = Act::Open(What::Menu(Menu::Power));
         s.pic = Some(START.into());
     });
@@ -518,7 +520,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             let on = t.windows.contains(&st.active);
             let alert = st.alert(t);
             let open = if t.windows.is_empty() { String::new() } else { format!(", {}", plural(t.windows.len() as u64, "window", "windows")) };
-            let s = ui.spot(r.center(38.0, 34.0), &format!("{name}{open}"), 11.0, Act::App(t.id.clone()));
+            let s = ui.spot(r.center(38.0, 34.0), &format!("{name}{open}"), INNER, Act::App(t.id.clone()));
             s.alt = Act::Open(What::Menu(Menu::App(t.id.clone())));
             s.tip = Some(name.clone());
             s.drag = Some(t.id.clone());
@@ -553,7 +555,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
         f.add(SLOT, |ui, r| {
             let alert = tasks[n..].iter().any(|t| st.alert(t));
             ui.p.icon(g::MORE, r, 16.0, if alert { c.warn } else { c.dim });
-            ui.spot(r.center(36.0, 32.0), tr("More apps"), 11.0, Act::Toggle(What::Widget(Island::Apps)));
+            ui.spot(r.center(36.0, 32.0), tr("More apps"), INNER, Act::Toggle(What::Widget(Island::Apps)));
         });
     }
     f.gap(5.0);
@@ -606,7 +608,7 @@ fn music(f: &mut Flow, st: &State) {
     f.add(side, |ui, r| {
         let r = r.center(side, side);
         match &st.cover {
-            Some(k) => ui.p.image(&k.1, r, 7.0, 1.0),
+            Some(k) => ui.out.cover = Some((k.1.clone(), r)),
             None => ui.picture(&IconRef::App(t.app.clone()), r),
         }
     });
@@ -630,7 +632,7 @@ fn music(f: &mut Flow, st: &State) {
     f.gap(8.0);
     f.add(30.0, |ui, r| {
         let (glyph, label) = if t.playing { (g::PAUSE, tr("Pause")) } else { (g::PLAY, tr("Play")) };
-        ui.icon_button(r.center(30.0, 30.0), glyph, label, Act::Media(smooth_platform::media::Cmd::Toggle));
+        ui.icon_button(r.center(30.0, 30.0), glyph, label, Act::Media(smooth_platform::media::Cmd::Toggle)).glow = Some(INNER);
     });
     f.gap(6.0);
 }
@@ -691,7 +693,7 @@ fn pill(f: &mut Flow, st: &State) {
             f.add(30.0, |ui, r| {
                 let r = r.center(30.0, 30.0);
                 let (gl, l) = if t.paused.is_some() { (g::PLAY, tr("Resume")) } else { (g::PAUSE, tr("Pause")) };
-                ui.icon_button(r, gl, l, Act::TimerPause);
+                ui.icon_button(r, gl, l, Act::TimerPause).glow = Some(INNER);
             });
             f.gap(8.0);
         }
@@ -713,7 +715,7 @@ fn pill(f: &mut Flow, st: &State) {
             });
             f.gap(8.0);
             f.add(30.0, |ui, r| {
-                ui.icon_button(r.center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
+                ui.icon_button(r.center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id)).glow = Some(INNER);
             });
             f.gap(12.0);
         }

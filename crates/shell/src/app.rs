@@ -203,6 +203,8 @@ pub struct App {
     reached: Vec<isize>,
     /// The screen where the pointer called the bar back.
     pub revealed: Option<isize>,
+    /// Until when it stays after something on it was closed.
+    stays: Option<Instant>,
     pub game: bool,
     visible: bool,
     /// The player whose sound moves the bars.
@@ -313,6 +315,7 @@ impl App {
             covered: vec![],
             reached: vec![],
             revealed: None,
+            stays: None,
             game: false,
             visible: true,
             listening: None,
@@ -1513,10 +1516,10 @@ impl App {
         }
         if let Some(m) = self.revealed {
             // Shown by the pointer at the edge; hidden again once the pointer is elsewhere.
-            let near = !covered.contains(&m) && self.screens.iter().any(|s| s.m.id == m && self.near(s));
+            let near = self.screens.iter().any(|s| s.m.id == m && self.near(s));
             let busy = self.shown.panel.is_some() || self.shown.menu.is_some() || !matches!(self.grab, crate::input::Grab::None) || self.in_tray_menu();
-            if !near && !busy {
-                self.revealed = None;
+            if !stays_out(covered.contains(&m), near, busy, self.stays, Instant::now()) {
+                (self.revealed, self.stays) = (None, None);
             } else {
                 self.after(Tick::Look, 400);
             }
@@ -1664,8 +1667,7 @@ impl App {
         let island = match &what {
             What::Widget(i) => *i,
             What::Home | What::Weather | What::Quick(_) => Island::Status,
-            What::Start if self.st.cfg.bar.floating_panels => Island::Apps,
-            What::Windows(_) => Island::Apps,
+            What::Start | What::Windows(_) => Island::Apps,
             _ => Island::Pill,
         };
         let from = from.or_else(|| {
@@ -1779,12 +1781,25 @@ impl App {
             _ => {}
         }
     }
+    /// The bar waits a little when something on it closes: often the next thing to open is right there.
+    fn linger(&mut self, monitor: isize) {
+        if self.game || self.covered.contains(&monitor) || self.screen(monitor).is_none_or(|s| s.side != Side::Here) {
+            return;
+        }
+        self.revealed = Some(monitor);
+        self.stays = Some(Instant::now() + LINGER);
+        self.after(Tick::Look, 400);
+    }
     /// Close what is open. `back`: return the keyboard to whoever had it.
     pub fn close(&mut self, back: bool) {
         self.clear_tray_menu();
         self.close_menu();
         self.shown.tip = None;
         let Some(p) = self.shown.panel.take() else { return };
+        // What only came by pointing leaves without a trace, and so does a sheet that has nothing to do with the bar.
+        if !self.soft && !in_the_middle(&p.what) {
+            self.linger(p.monitor);
+        }
         if p.what == What::Switcher {
             self.clear_switch();
         }
@@ -1820,7 +1835,8 @@ impl App {
         self.st.drafts.remove(&Field::WifiPassword);
     }
     pub fn close_menu(&mut self) {
-        if self.shown.menu.take().is_some() {
+        if let Some(p) = self.shown.menu.take() {
+            self.linger(p.monitor);
             self.show_focus(None);
             self.dirty |= topic::VIEW;
         }
@@ -2276,6 +2292,12 @@ impl App {
     }
 }
 
+/// How long the bar stays after something on it was closed.
+const LINGER: Duration = Duration::from_millis(2000);
+/// Does a bar that was called stay? Over something full screen it never does, unless it is in use.
+fn stays_out(covered: bool, near: bool, busy: bool, until: Option<Instant>, now: Instant) -> bool {
+    busy || !covered && (near || until.is_some_and(|t| t > now))
+}
 /// Whether Matriz should step aside for a game.
 /// While already stepped aside, keep hands off as long as a native Windows shell overlay (Start
 /// menu, Search, Task View) holds foreground focus so a second `Win` press closes the native menu
@@ -2304,6 +2326,18 @@ fn active_levels(listening: bool, playing: bool, incoming: [f32; os::audio::BAND
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_bar_waits_after_something_was_closed() {
+        let now = Instant::now();
+        let until = Some(now + LINGER);
+        assert!(stays_out(false, false, false, until, now));
+        assert!(!stays_out(false, false, false, until, now + LINGER));
+        // The pointer on it, or something open, keeps it for longer.
+        assert!(stays_out(false, true, false, until, now + LINGER * 2));
+        assert!(stays_out(false, false, true, None, now));
+        // A video gets its screen back at once.
+        assert!(!stays_out(true, true, false, until, now));
+    }
     #[test]
     fn step_aside_survives_native_start_menu_until_focus_leaves() {
         // Enter game mode when a fullscreen game covers a screen.
