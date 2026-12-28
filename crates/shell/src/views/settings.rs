@@ -43,7 +43,7 @@ pub fn draw(ui: &mut Ui, p: Page) {
     top.cut_left(8.0);
     mark(ui, top.cut_left(22.0).center(20.0, 20.0));
     top.cut_left(10.0);
-    ui.text(smooth_core::APP, top, 15.0, 600, c.text);
+    ui.text(tr("Matrix settings"), top, 15.0, 600, c.text);
     nav.cut_top(6.0);
     for x in Page::ALL {
         let r = nav.cut_top(40.0).inset(0.0, 1.5);
@@ -148,7 +148,7 @@ impl List<'_, '_, '_> {
         self.ui.button(r.inset(0.0, 0.0), None, label, Kind::Normal, Act::Open(What::Menu(menu))).detail = title.into();
     }
     fn button(&mut self, title: &str, sub: &str, label: &str, act: Act) {
-        let w = self.ui.p.measure(label, 13.0, 600) + 32.0;
+        let w = self.ui.p.measure(label, 13.0, 600) + if act.leaves() { 54.0 } else { 32.0 };
         if let Some(q) = self.row(title, sub, w) {
             self.ui.button(rect(q.right() - w, q.cy() - 16.0, w, 32.0), None, label, Kind::Normal, act).detail =
                 [title, sub].iter().filter(|s| !s.is_empty()).map(|s| s.to_string()).collect::<Vec<_>>().join(", ");
@@ -337,9 +337,9 @@ fn rows(l: &mut List, p: Page) {
                 l.button(&st.app_name(id), tr("Muted"), tr("Unmute"), Act::Set(Rc::new(move |c| c.alerts.muted.retain(|x| *x != k))));
             }
             if st.notes_denied {
-                l.button(tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"), tr("Open settings"), Act::Url("ms-settings:privacy-notifications".into()));
+                l.button(tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"), tr("Windows settings"), Act::Url("ms-settings:privacy-notifications".into()));
             }
-            l.button(tr("Windows shows its own banners too"), tr("You can switch them off there"), tr("Open settings"), Act::Url("ms-settings:notifications".into()));
+            l.button(tr("Windows shows its own banners too"), tr("You can switch them off there"), tr("Windows settings"), Act::Url("ms-settings:notifications".into()));
         }
         Page::Keys => {
             l.section(tr("Taken over from Windows"));

@@ -107,6 +107,9 @@ fn head(ui: &mut Ui, a: &mut Rect, title: &str, switch: Option<(bool, Act)>) {
 fn wide(ui: &mut Ui, r: Rect, glyph: char, title: &str, sub: &str, on: bool, act: Act, more: Option<Act>) {
     let c = ui.c;
     ui.p.fill(r, 12.0, c.card);
+    if act.leaves() {
+        ui.p.icon(g::WINDOWS, rect(r.right() - 18.0, r.y + 8.0, 10.0, 10.0), 9.0, c.faint);
+    }
     let s = ui.spot(r, &format!("{title}: {sub}"), 12.0, act);
     s.role = Role::Toggle(on);
     let mut a = r.inset(11.0, 0.0);
@@ -132,6 +135,9 @@ fn small(ui: &mut Ui, r: Rect, glyph: char, label: &str, on: Option<bool>, act: 
     let (w, size) = (r.w - 6.0, 10.8);
     let size = size * (w / (ui.p.measure(label, size, 400) + 1.0)).clamp(0.85, 1.0);
     ui.center(label, rect(r.x + 3.0, r.bottom() - 25.0, w, 16.0), size, 400, if lit { c.text } else { c.dim });
+    if act.leaves() {
+        ui.p.icon(g::WINDOWS, rect(r.right() - 18.0, r.y + 8.0, 10.0, 10.0), 9.0, c.faint);
+    }
     let s = ui.spot(r, label, 12.0, act);
     if let Some(v) = on {
         s.role = Role::Toggle(v);
@@ -231,7 +237,7 @@ fn main(ui: &mut Ui, mut a: Rect) {
     }
     let mut foot = a.cut_top(36.0);
     ui.icon_button(foot.cut_right(36.0), g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power)));
-    ui.icon_button(foot.cut_right(36.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General)));
+    ui.icon_button(foot.cut_right(36.0), g::SETTINGS, tr("Matrix settings"), Act::Open(What::Settings(Page::General)));
     ui.icon_button(foot.cut_right(36.0), g::LOCK, tr("Lock"), Act::Session(Session::Lock));
     if let Some(b) = &st.battery {
         ui.p.icon(battery_glyph(b), foot.cut_left(24.0), 18.0, c.text);
@@ -292,7 +298,7 @@ fn wifi(ui: &mut Ui, mut a: Rect) {
         ui.empty(a, g::WIFI[0], tr("Wi-Fi is off"), "");
     } else if st.net.blocked {
         ui.empty(rect(a.x, a.y, a.w, a.h - 40.0), g::PLACE, tr("Windows hides the network list"), tr("Allow location access for desktop apps"));
-        ui.button(rect(a.cx() - 90.0, a.bottom() - 110.0, 180.0, 34.0), None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-location".into()));
+        ui.button(rect(a.cx() - 120.0, a.bottom() - 110.0, 240.0, 34.0), None, tr("Windows settings"), Kind::Normal, Act::Url("ms-settings:privacy-location".into()));
     } else if st.net.networks.is_empty() {
         ui.empty(a, g::WIFI[4], tr("Looking for networks…"), "");
     } else {

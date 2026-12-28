@@ -7,6 +7,7 @@ use smooth_core::{calc, quickadd, search};
 
 /// Pages of Windows settings people look for, with words they might type.
 const PAGES: &[(&str, &str, char)] = &[
+    ("Windows settings", "ms-settings:", g::WINDOWS),
     ("Display", "ms-settings:display", g::SCREEN),
     ("Sound", "ms-settings:sound", g::SPEAKER),
     ("Bluetooth and devices", "ms-settings:bluetooth", g::BLUETOOTH),
@@ -20,7 +21,7 @@ const PAGES: &[(&str, &str, char)] = &[
     ("Windows Update", "ms-settings:windowsupdate", g::RESTART),
     ("Power and sleep", "ms-settings:powersleep", g::POWER),
     ("Storage", "ms-settings:storagesense", g::DISK),
-    ("Mouse", "ms-settings:mousetouchpad", g::SETTINGS),
+    ("Mouse", "ms-settings:mousetouchpad", g::MOUSE),
     ("Keyboard", "ms-settings:easeofaccess-keyboard", g::KEYBOARD),
     ("Language and region", "ms-settings:regionlanguage", g::GLOBE),
     ("Date and time", "ms-settings:dateandtime", g::CLOCK),
@@ -64,7 +65,7 @@ pub fn with_app(st: &State, id: &str) -> [Vec<(char, &'static str, Act)>; 3] {
     }
     run.extend(place(st, id));
     if let Some((family, _)) = id.split_once('!') {
-        run.push((g::SETTINGS, tr("App settings"), Act::Url(format!("ms-settings:appsfeatures-app?{family}"))));
+        run.push((g::WINDOWS, tr("App settings"), Act::Url(format!("ms-settings:appsfeatures-app?{family}"))));
     }
     let mut v = vec![];
     let start = crate::views::start::pinned(st).iter().any(|p| p == id);
@@ -120,14 +121,14 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         }
     }
     let commands: [(&'static str, char, Act); 13] = [
-        ("Settings", g::SETTINGS, Act::Open(What::Settings(Page::General))),
+        ("Matrix settings", g::SETTINGS, Act::Open(What::Settings(Page::General))),
         ("Lock", g::LOCK, Act::Session(Session::Lock)),
         ("Sleep", g::MOON, Act::Session(Session::Sleep)),
         ("Restart", g::RESTART, Act::Session(Session::Restart)),
         ("Shut down", g::POWER, Act::Session(Session::ShutDown)),
         ("Sign out", g::SIGN_OUT, Act::Session(Session::SignOut)),
         ("Focus", g::FOCUS, Act::Focus),
-        ("Quick settings", g::SETTINGS, Act::Open(What::Quick(Quick::Main))),
+        ("Quick settings", g::SLIDERS, Act::Open(What::Quick(Quick::Main))),
         ("Screenshot", g::PICTURE, Act::Url("ms-screenclip:".into())),
         ("Clipboard", g::STASH, Act::Open(What::Clips)),
         ("Colour picker", g::PICKER, Act::ColorPicker),
@@ -138,13 +139,16 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         if name == "Weather" && st.weather.is_none() {
             continue;
         }
-        if let Some(s) = search::score(q, tr(name)).max(search::score(q, name)) {
+        // Whoever just types the word means the settings of Matrix first.
+        let short = if name == "Matrix settings" { search::score(q, tr("Settings")).max(search::score(q, "Settings")) } else { None };
+        if let Some(s) = search::score(q, tr(name)).max(search::score(q, name)).max(short) {
             v.push(hit(tr(name), smooth_core::APP, IconRef::Glyph(glyph), tr("Command"), act, s - 30));
         }
     }
     for (name, url, glyph) in PAGES {
         if let Some(s) = search::score(q, tr(name)).max(search::score(q, name)) {
-            v.push(hit(tr(name), tr("Windows settings"), IconRef::Glyph(*glyph), tr("Settings"), Act::Url(url.to_string()), s - 45));
+            let sub = if *name == "Windows settings" { "Windows" } else { tr("Windows settings") };
+            v.push(hit(tr(name), sub, IconRef::Glyph(*glyph), tr("Settings"), Act::Url(url.to_string()), s - 45));
         }
     }
     for w in &st.wins {
@@ -197,6 +201,10 @@ mod tests {
         assert_eq!(first("yt lofi beats"), "YouTube: lofi beats");
         assert_eq!(first("rust-lang.org"), "rust-lang.org");
         assert_eq!(first("shut"), "Shut down");
+        // Our settings come first, those of Windows are named as such.
+        assert_eq!(first("settings"), "Matrix settings");
+        assert_eq!(first("windows settings"), "Windows settings");
+        assert!(results(&st, "display").iter().all(|h| !h.act.leaves() || h.sub == "Windows settings"));
         assert_eq!(first("how tall is the eiffel tower"), "how tall is the eiffel tower");
         assert!(results(&st, "  ").is_empty());
     }

@@ -58,7 +58,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::Weather => tr("Weather").into(),
         What::Windows(id) => st.app_name(id),
         What::Carried(w) => st.wins.iter().find(|x| x.hwnd == *w).map_or(String::new(), |x| x.title.clone()),
-        What::Settings(_) => tr("Settings").into(),
+        What::Settings(_) => tr("Matrix settings").into(),
         What::Welcome(_) => smooth_core::APP.into(),
         What::Switcher => tr("Switch windows").into(),
         What::Menu(Menu::Uninstall(id)) => menu::question(st, id),

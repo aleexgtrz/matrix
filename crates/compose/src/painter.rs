@@ -212,6 +212,8 @@ impl Bitmap {
     }
 }
 
+/// The four panes of Windows. The icon font has no such sign, so `Painter::icon` draws it.
+pub const WINDOWS: char = '\u{F0000}';
 pub struct Painter<'a> {
     dc: &'a ID2D1DeviceContext,
     gfx: &'a Gfx,
@@ -413,6 +415,13 @@ impl<'a> Painter<'a> {
     /// A glyph from the system icon font, centred in `a`.
     pub fn icon(&self, glyph: char, a: Rect, size: f32, col: Color) {
         if !self.sees(a) {
+            return;
+        }
+        if glyph == WINDOWS {
+            let (part, gap) = (size * 0.4, size * 0.08);
+            for (x, y) in [(-part - gap / 2.0, -part - gap / 2.0), (gap / 2.0, -part - gap / 2.0), (-part - gap / 2.0, gap / 2.0), (gap / 2.0, gap / 2.0)] {
+                self.fill(Rect { x: a.cx() + x, y: a.cy() + y, w: part, h: part }, size * 0.05, col);
+            }
             return;
         }
         let Some(b) = self.brush(col) else { return };

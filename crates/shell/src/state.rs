@@ -152,6 +152,12 @@ pub enum Claude {
     Code,
 }
 
+impl Act {
+    /// Opens the settings of Windows, which are not ours: such a button says so with a sign.
+    pub fn leaves(&self) -> bool {
+        matches!(self, Act::Url(u) if u.starts_with("ms-settings"))
+    }
+}
 /// What happens when something is clicked.
 #[derive(Clone)]
 pub enum Act {
