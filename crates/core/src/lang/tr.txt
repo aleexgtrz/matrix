@@ -565,7 +565,6 @@ Earth = Dünya
 Moon = Ay
 Mars = Mars
 Sagrada Familia = Sagrada Família
-Eiffel Tower = Eyfel Kulesi
 Mount Fuji = Fuji Dağı
 Cyberpunk = Siberpunk
 Turtle = Kaplumbağa

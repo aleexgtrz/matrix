@@ -14,7 +14,6 @@ pub const LAMP: u8 = 64;
 pub fn ground(s: Scene) -> f32 {
     match s {
         Scene::Sagrada => 0.865,
-        Scene::Eiffel => 0.90,
         _ => 0.70,
     }
 }
@@ -25,7 +24,6 @@ pub fn draw(s: Scene, w: usize, h: usize) -> Vec<u8> {
     let mid = (h as f32 - 160.0 * k) / 2.0 + 160.0 * k * ground(s);
     let of: fn(f32, f32) -> u8 = match s {
         Scene::Sagrada => sagrada,
-        Scene::Eiffel => eiffel,
         _ => fuji,
     };
     (0..w * h).map(|i| of(((i % w) as f32 + 0.5 - w as f32 / 2.0) / k, (mid - (i / w) as f32 - 0.5) / k)).collect()
@@ -142,122 +140,6 @@ fn sagrada(x: f32, y: f32) -> u8 {
     let crown = 6.0 + noise(x * 0.13 + 70.0, 0.0, 4096, 84) * 10.0;
     if m > 74.0 && y < crown * ((m - 72.0) / 14.0).min(1.0) {
         return if chance((x + 200.0) as usize, y as usize, 85) > 0.6 { 4 } else { 2 };
-    }
-    0
-}
-
-/// Half the width of the tower at a height, both in metres.
-fn half(m: f32) -> f32 {
-    const AT: [(f32, f32); 9] = [(0.0, 62.5), (20.0, 51.0), (57.0, 35.0), (90.0, 25.0), (115.0, 20.0), (150.0, 14.6), (200.0, 9.6), (276.0, 5.0), (400.0, 5.0)];
-    let i = AT.iter().rposition(|a| a.0 <= m).unwrap_or(0).min(AT.len() - 2);
-    let ((a, from), (b, to)) = (AT[i], AT[i + 1]);
-    from * (to / from).powf((m - a) / (b - a))
-}
-
-fn eiffel(x: f32, y: f32) -> u8 {
-    const DOT: f32 = 2.45;
-    if y < 0.0 {
-        // A wide way leads to it.
-        let edge = 16.0 - y * 3.2;
-        return if (x.abs() - edge).abs() < 1.2 {
-            5
-        } else if x.abs() > edge && chance((x + 200.0) as usize, (-y) as usize, 91) > 0.75 {
-            3
-        } else {
-            1
-        };
-    }
-    // In metres, or its shape would be a guess.
-    let (m, w) = (y * DOT, x.abs() * DOT);
-    for (from, to, wide) in [(56.0, 64.5, 38.5), (114.0, 121.0, 22.5), (275.0, 281.0, 8.0)] {
-        if (from..to).contains(&m) && w < wide {
-            let inside = m > from + DOT * 0.9 && m < to - DOT * 0.9;
-            return if inside && (x + 200.0).rem_euclid(2.0) < 1.0 {
-                GLOW | 15
-            } else if inside {
-                3
-            } else {
-                15
-            };
-        }
-    }
-    if (281.0..297.0).contains(&m) && w < 5.4 - (m - 281.0) * 0.14 {
-        return 12;
-    }
-    if (297.0..303.0).contains(&m) && w < 4.0 {
-        return LAMP | 15;
-    }
-    if (303.0..329.0).contains(&m) && w < 1.3 {
-        return 13;
-    }
-    let out = half(m);
-    if m < 276.0 && w < out {
-        let thick = match m {
-            m if m < 57.0 => 25.0 - 9.0 * m / 57.0,
-            m if m < 115.0 => 15.0 - 5.5 * (m - 57.0) / 58.0,
-            _ => 9.0,
-        };
-        let inner = out - thick;
-        let line = DOT * 0.95;
-        let cross = |p: f32, q: f32, t: f32| (p - q).abs() < t || (1.0 - p - q).abs() < t;
-        let shade = if x < 0.0 { 0 } else { 3 };
-        if inner < 2.5 {
-            // The four legs are one from here.
-            let p = (2.9 * ((m - 115.0) * 0.0088).exp()).fract();
-            let side = out - w < line;
-            return if side {
-                14 - shade
-            } else if cross(p, (x * DOT / out + 1.0) / 2.0, 0.17) {
-                10 - shade
-            } else {
-                3
-            };
-        }
-        if w > inner {
-            if m < 5.0 {
-                return 8;
-            }
-            let (p, q) = ((m / thick / 0.9).fract(), (w - inner) / thick);
-            return if out - w < line || w - inner < line {
-                14 - shade
-            } else if cross(p, q, 0.13) || p < 0.09 {
-                10 - shade
-            } else {
-                3
-            };
-        }
-        // Between the legs: the arch, and what fills the corners above it.
-        let far = w.hypot(m - 12.0);
-        if m < 57.0 && m > 12.0 {
-            if (far - 37.0).abs() < 1.7 {
-                return 14;
-            }
-            if far > 37.0 {
-                return if (x + y + 300.0).rem_euclid(3.0) < 1.0 || (x - y + 300.0).rem_euclid(3.0) < 1.0 { 7 } else { 2 };
-            }
-        }
-        if m > 121.0 && (m / 11.0).fract() < 0.2 {
-            return 6;
-        }
-    }
-    // The roofs of Paris.
-    let n = ((x + 300.0) / 13.0).floor();
-    let (in_it, r) = ((x + 300.0).rem_euclid(13.0), chance(n as usize, 1, 92));
-    let high = 8.0 + r * 9.0;
-    let near = ((x.abs() - 30.0) / 10.0).clamp(0.0, 1.0);
-    if x.abs() > 30.0 && y < high * near {
-        let window = in_it.rem_euclid(3.0) > 1.6 && y.rem_euclid(3.0) > 1.6 && y < high - 3.0;
-        let lit = window && chance((x + 300.0) as usize / 3 + 7, y as usize / 3, 93) > 0.72;
-        return if lit {
-            GLOW | 9
-        } else if high * near - y < 1.0 {
-            5
-        } else {
-            3
-        };
-    }
-    if x.abs() > 30.0 && r > 0.4 && (3.0..4.6).contains(&in_it) && y < high * near + 2.5 {
-        return 4;
     }
     0
 }

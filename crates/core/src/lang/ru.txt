@@ -562,7 +562,6 @@ Earth = Земля
 Moon = Луна
 Mars = Марс
 Sagrada Familia = Саграда Фамилия
-Eiffel Tower = Эйфелева башня
 Mount Fuji = Фудзи
 Cyberpunk = Киберпанк
 Turtle = Черепаха

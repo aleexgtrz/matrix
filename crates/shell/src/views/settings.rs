@@ -550,7 +550,6 @@ pub fn scene_name(s: Scene) -> &'static str {
         Scene::Moon => tr("Moon"),
         Scene::Mars => tr("Mars"),
         Scene::Sagrada => tr("Sagrada Familia"),
-        Scene::Eiffel => tr("Eiffel Tower"),
         Scene::Fuji => tr("Mount Fuji"),
         Scene::Cyberpunk => tr("Cyberpunk"),
         Scene::Turtle => tr("Turtle"),

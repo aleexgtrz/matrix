@@ -52,7 +52,7 @@ choice!(
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(
     /// What moves behind the icons of the desktop. `Off`: the wallpaper of Windows.
-    Scene { Off, Greeting, Clock, Alarm, Record, Year, Waves, Rain, Earth, Moon, Mars, Sagrada, Eiffel, Fuji, Cyberpunk, Turtle, Window, Contours }
+    Scene { Off, Greeting, Clock, Alarm, Record, Year, Waves, Rain, Earth, Moon, Mars, Sagrada, Fuji, Cyberpunk, Turtle, Window, Contours }
 );
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });

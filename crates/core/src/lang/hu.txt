@@ -563,7 +563,6 @@ Earth = Föld
 Moon = Hold
 Mars = Mars
 Sagrada Familia = Sagrada Família
-Eiffel Tower = Eiffel-torony
 Mount Fuji = Fudzsi
 Cyberpunk = Cyberpunk
 Turtle = Teknős

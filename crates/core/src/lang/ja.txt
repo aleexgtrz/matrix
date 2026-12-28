@@ -565,7 +565,6 @@ Earth = 地球
 Moon = 月
 Mars = 火星
 Sagrada Familia = サグラダ・ファミリア
-Eiffel Tower = エッフェル塔
 Mount Fuji = 富士山
 Cyberpunk = サイバーパンク
 Turtle = カメ

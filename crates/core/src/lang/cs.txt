@@ -563,7 +563,6 @@ Earth = Země
 Moon = Měsíc
 Mars = Mars
 Sagrada Familia = Sagrada Família
-Eiffel Tower = Eiffelova věž
 Mount Fuji = Fudži
 Cyberpunk = Cyberpunk
 Turtle = Želva

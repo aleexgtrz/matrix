@@ -562,7 +562,6 @@ Earth = Ziemia
 Moon = Księżyc
 Mars = Mars
 Sagrada Familia = Sagrada Família
-Eiffel Tower = Wieża Eiffla
 Mount Fuji = Fudżi
 Cyberpunk = Cyberpunk
 Turtle = Żółw

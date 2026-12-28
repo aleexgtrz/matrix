@@ -435,7 +435,7 @@ impl Show {
             Scene::Mars => self.mars(t),
             Scene::Cyberpunk | Scene::Turtle => places::draw(self.scene, &mut self.grid, &mut self.base, t),
             Scene::Window => self.window(f, t),
-            Scene::Sagrada | Scene::Eiffel | Scene::Fuji => self.sight(f, t),
+            Scene::Sagrada | Scene::Fuji => self.sight(t),
             Scene::Contours => self.contours(t),
         }
         self.last = t;
@@ -895,7 +895,7 @@ impl Show {
     }
 
     /// A famous building at night. Its lights live, and each has something of its own.
-    fn sight(&mut self, f: &Facts, t: f32) {
+    fn sight(&mut self, t: f32) {
         let (w, h) = (self.grid.w, self.grid.h);
         if self.base.is_empty() {
             self.base = sights::draw(self.scene, w, h);
@@ -903,11 +903,6 @@ impl Show {
         let k = h.min(w * 9 / 16) as f32 / 160.0;
         let floor = (h as f32 - 160.0 * k) / 2.0 + 160.0 * k * sights::ground(self.scene);
         let (base, scene) = (&self.base, self.scene);
-        // As in Paris, it sparkles for the first minutes of every hour, and a little in between.
-        let sparks = if f.now.rem_euclid(3600) < 300 { 0.90 } else { 0.988 };
-        let tick = (t * 5.0) as u32;
-        // The two beams at its top go around.
-        let (beam, top) = ((t * 0.35).cos(), floor - 122.5 * k);
         self.grid.each(|x, y| {
             let v = base[y * w + x];
             if v & sights::FLAT != 0 {
@@ -920,22 +915,10 @@ impl Show {
                 let near = noise(x as f32 * 0.09, y as f32 * 0.09 + t * 0.35, 4096, 88);
                 return HOT | level((v & TOP) as f32 / TOP as f32 * (0.55 + 0.75 * near));
             }
-            if scene == Scene::Eiffel && v >= 6 && chance(x, y, tick) > sparks {
-                return HOT | TOP;
-            }
             if v > 0 {
                 return v;
             }
             let star = if chance(x, y, 1) > 0.994 { 0.3 + 0.3 * (t * (0.4 + chance(x, y, 2)) + chance(y, x, 4) * 6.0).sin() } else { 0.0 };
-            if scene == Scene::Eiffel {
-                let (dx, dy) = ((x as f32 + 0.5 - w as f32 / 2.0) / k, (y as f32 + 0.5 - top) / k);
-                let far = dx.abs() / (150.0 * beam.abs()).max(1.0);
-                let wide = 1.2 + dx.abs() * 0.075;
-                // One comes towards us while the other goes away.
-                let bright = if (dx > 0.0) == (beam > 0.0) { 0.55 } else { 0.32 };
-                let lit = (1.0 - far).max(0.0) * (1.0 - (dy + dx.abs() * 0.05).abs() / wide).max(0.0) * bright;
-                return level(star.max(lit));
-            }
             level(star)
         });
         let mid = w as f32 / 2.0;
@@ -1257,7 +1240,7 @@ fn run(from: Receiver<Order>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const ALL: [Scene; 17] = [
+    const ALL: [Scene; 16] = [
         Scene::Greeting,
         Scene::Clock,
         Scene::Alarm,
@@ -1269,7 +1252,6 @@ mod tests {
         Scene::Moon,
         Scene::Mars,
         Scene::Sagrada,
-        Scene::Eiffel,
         Scene::Fuji,
         Scene::Cyberpunk,
         Scene::Turtle,

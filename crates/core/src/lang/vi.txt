@@ -566,7 +566,6 @@ Earth = Trái Đất
 Moon = Mặt Trăng
 Mars = Sao Hỏa
 Sagrada Familia = Sagrada Família
-Eiffel Tower = Tháp Eiffel
 Mount Fuji = Núi Phú Sĩ
 Cyberpunk = Cyberpunk
 Turtle = Rùa

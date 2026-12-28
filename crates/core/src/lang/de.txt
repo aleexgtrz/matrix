@@ -563,7 +563,6 @@ Earth = Erde
 Moon = Mond
 Mars = Mars
 Sagrada Familia = Sagrada Família
-Eiffel Tower = Eiffelturm
 Mount Fuji = Fuji
 Cyberpunk = Cyberpunk
 Turtle = Schildkröte

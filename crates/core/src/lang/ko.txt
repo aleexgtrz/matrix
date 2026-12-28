@@ -564,7 +564,6 @@ Earth = 지구
 Moon = 달
 Mars = 화성
 Sagrada Familia = 사그라다 파밀리아
-Eiffel Tower = 에펠탑
 Mount Fuji = 후지산
 Cyberpunk = 사이버펑크
 Turtle = 거북
