@@ -77,6 +77,7 @@ pub enum Menu {
 pub enum Page {
     General,
     Look,
+    Wall,
     Bar,
     Home,
     Search,
@@ -88,8 +89,11 @@ pub enum Page {
     About,
 }
 impl Page {
-    pub const ALL: [Page; 11] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 12] = [Page::General, Page::Look, Page::Wall, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
 }
+
+/// The colours, the hour and the language of the small pictures of the wallpapers, and those pictures.
+pub type Scenes = Option<((crate::wall::Colors, i64, &'static str, Option<u8>), Vec<Rc<Bitmap>>)>;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
@@ -218,6 +222,8 @@ pub enum Act {
     Tray(usize),
     TrayMenu(usize),
     Wallpaper(String),
+    /// Which screen the wallpapers in the settings are chosen for; `None` for all.
+    WallOn(Option<String>),
     ScreenDay(i64),
     Url(String),
     Reveal(String),
@@ -411,6 +417,11 @@ pub struct State {
     pub update: Update,
     pub wallpaper: Option<Rc<Bitmap>>,
     pub wallpapers: Vec<String>,
+    /// Every screen there is, and the one a wallpaper is chosen for.
+    pub displays: Vec<os::util::Monitor>,
+    pub wall_on: Option<String>,
+    /// Small pictures of our own wallpapers, and what they were made for.
+    pub scenes: RefCell<Scenes>,
     pub recent: Vec<(String, String)>,
     pub timer: Option<Timer>,
 
@@ -496,6 +507,9 @@ impl State {
             update: Update::default(),
             wallpaper: None,
             wallpapers: vec![],
+            displays: vec![],
+            wall_on: None,
+            scenes: Default::default(),
             recent: vec![],
             timer: None,
             tab: Tab::Stash,
@@ -526,6 +540,31 @@ impl State {
             Clock::H24 => true,
             Clock::H12 => false,
         }
+    }
+    /// Does a wallpaper show what is playing?
+    pub fn shows_record(&self) -> bool {
+        self.displays.iter().any(|m| self.cfg.look.scene_on(&m.name) == smooth_core::config::Scene::Record)
+    }
+    /// What the wallpapers tell.
+    pub fn facts(&self) -> crate::wall::Facts {
+        crate::wall::Facts { name: crate::views::bar::first_name(self).into(), h24: self.h24(), now: self.now, track: self.track.clone(), home: self.home(), out: self.outside() }
+    }
+    /// The weather where the town is. Without one there is only the light of the day.
+    fn outside(&self) -> Option<crate::outside::Outside> {
+        use smooth_core::earth::EARTH;
+        let w = self.weather.as_ref();
+        let (town, lat, lon) = match &self.cfg.weather.town {
+            Some(t) => (t.name.clone(), t.lat as f32, t.lon as f32),
+            None => self.home().and_then(|c| EARTH.middle(c)).map_or((String::new(), 40.0, 0.0), |(lon, lat)| (String::new(), lat, lon)),
+        };
+        let sky = w.map_or(smooth_core::feeds::Sky::Clear, |w| w.sky);
+        Some(crate::outside::Outside { sky, wind: w.map_or(8.0, |w| w.wind), temp: w.map_or(String::new(), |w| crate::views::bar::degrees(self, w.temp)), town, lat, lon })
+    }
+    /// The country of the town of the weather, or else the one chosen in Windows.
+    fn home(&self) -> Option<u8> {
+        use smooth_core::earth::EARTH;
+        let town = self.cfg.weather.town.as_ref().and_then(|t| EARTH.near(t.lon as f32, t.lat as f32));
+        town.or_else(|| EARTH.coded(&smooth_platform::util::country()))
     }
     pub fn clock(&self, minutes: i64) -> String {
         smooth_core::date::clock(minutes, self.h24())

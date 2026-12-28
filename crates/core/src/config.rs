@@ -50,6 +50,10 @@ choice!(
     DiskShows { Free, Activity }
 );
 choice!(Glass { Live, Wallpaper, Solid });
+choice!(
+    /// What moves behind the icons of the desktop. `Off`: the wallpaper of Windows.
+    Scene { Off, Greeting, Clock, Alarm, Record, Year, Waves, Rain, Earth, Moon, Mars, Sagrada, Eiffel, Colosseum, BigBen, Liberty, Giza, Fuji, Forest, Cyberpunk, Turtle, Window, Contours }
+);
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
@@ -183,6 +187,9 @@ pub struct Look {
     pub album_colour: bool,
     /// The pictures of apps without their colours.
     pub grey_icons: bool,
+    pub scene: Scene,
+    /// Screens with another one than that, by what Windows calls them.
+    pub scenes: BTreeMap<String, Scene>,
 }
 
 /// The one colour of the interface, unless another is chosen.
@@ -328,6 +335,22 @@ impl Default for General {
         }
     }
 }
+impl Look {
+    pub fn scene_on(&self, screen: &str) -> Scene {
+        self.scenes.get(screen).copied().unwrap_or(self.scene)
+    }
+    /// For one screen, or for all of them.
+    pub fn set_scene(&mut self, screen: Option<&str>, s: Scene) {
+        match screen {
+            Some(n) if s == self.scene => drop(self.scenes.remove(n)),
+            Some(n) => drop(self.scenes.insert(n.into(), s)),
+            None => {
+                self.scenes.clear();
+                self.scene = s;
+            }
+        }
+    }
+}
 impl Default for Look {
     fn default() -> Self {
         Self {
@@ -336,6 +359,8 @@ impl Default for Look {
             tint: 0.95,
             accent: SIGNAL.into(),
             grey_icons: true,
+            scene: Scene::Off,
+            scenes: BTreeMap::new(),
             font: String::new(),
             style: MotionStyle::Springy,
             speed: MotionSpeed::Normal,
@@ -528,6 +553,19 @@ mod tests {
         c.bar.toggle_tray_pin("app:chat:1");
         assert_eq!(c.bar.order.last(), Some(&Island::Tray));
         assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Tray).count(), 1);
+    }
+    #[test]
+    fn every_screen_can_have_its_own_wallpaper() {
+        let mut c = Config::default();
+        c.look.set_scene(None, Scene::Greeting);
+        c.look.set_scene(Some("B"), Scene::Rain);
+        let mut c = Config::parse(&toml::to_string_pretty(&c).unwrap());
+        assert_eq!((c.look.scene_on("A"), c.look.scene_on("B")), (Scene::Greeting, Scene::Rain));
+        c.look.set_scene(Some("B"), Scene::Greeting);
+        assert!(c.look.scenes.is_empty());
+        c.look.set_scene(Some("B"), Scene::Off);
+        c.look.set_scene(None, Scene::Waves);
+        assert_eq!(c.look.scene_on("B"), Scene::Waves);
     }
     #[test]
     fn languages_round_trip() {

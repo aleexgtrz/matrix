@@ -3,6 +3,7 @@ use super::bar::{limit, utc};
 use super::welcome::mark;
 use crate::state::*;
 use crate::ui::*;
+use smooth_compose::Bitmap;
 use smooth_core::config::*;
 use smooth_core::date::minutes;
 use smooth_core::i18n::{plural, tr};
@@ -21,6 +22,7 @@ fn page(p: Page) -> (char, &'static str) {
     match p {
         Page::General => (g::SETTINGS, tr("General")),
         Page::Look => (g::BRUSH, tr("Appearance")),
+        Page::Wall => (g::PICTURE, tr("Wallpaper")),
         Page::Bar => (g::APPS, tr("Bar")),
         Page::Home => (g::HOME, tr("Home panel")),
         Page::Search => (g::SEARCH, tr("Start and search")),
@@ -239,6 +241,7 @@ fn rows(l: &mut List, p: Page) {
                 l.note(tr("Animation effects are switched off in Windows, so everything appears at once here too."));
             }
         }
+        Page::Wall => scenes(l),
         Page::Bar => {
             l.section(tr("Position"));
             l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
@@ -531,4 +534,95 @@ fn accent(l: &mut List) {
 fn short_url(u: &str) -> String {
     let host = u.split("//").nth(1).unwrap_or(u).split('/').next().unwrap_or(u);
     format!("{host}/…")
+}
+
+pub fn scene_name(s: Scene) -> &'static str {
+    match s {
+        Scene::Off => tr("Like Windows"),
+        Scene::Greeting => tr("Greeting"),
+        Scene::Clock => tr("Clock"),
+        Scene::Alarm => tr("Alarm clock"),
+        Scene::Record => tr("Record player"),
+        Scene::Year => tr("Year"),
+        Scene::Waves => tr("Waves"),
+        Scene::Rain => tr("Rain"),
+        Scene::Earth => tr("Earth"),
+        Scene::Moon => tr("Moon"),
+        Scene::Mars => tr("Mars"),
+        Scene::Sagrada => tr("Sagrada Familia"),
+        Scene::Eiffel => tr("Eiffel Tower"),
+        Scene::Colosseum => tr("Colosseum"),
+        Scene::BigBen => tr("Big Ben"),
+        Scene::Liberty => tr("Liberty"),
+        Scene::Giza => tr("Giza"),
+        Scene::Fuji => tr("Mount Fuji"),
+        Scene::Forest => tr("Forest"),
+        Scene::Cyberpunk => tr("Cyberpunk"),
+        Scene::Turtle => tr("Turtle"),
+        Scene::Window => tr("Window"),
+        Scene::Contours => tr("Contours"),
+    }
+}
+
+/// The wallpapers to choose from, each as a small picture of itself.
+fn scenes(l: &mut List) {
+    const TITLE: f32 = 26.0;
+    let st = l.ui.st;
+    l.a.cut_top(4.0);
+    // A screen that is gone is not chosen any more.
+    let place = st.wall_on.as_ref().and_then(|n| st.displays.iter().find(|m| m.name == *n)).map(|m| m.name.clone());
+    if st.displays.len() > 1 {
+        let r = l.a.cut_top(44.0);
+        let word = if st.displays.len() < 4 { format!("{} ", tr("Display")) } else { String::new() };
+        let mut items = vec![(tr("On every screen").to_string(), place.is_none(), Act::WallOn(None))];
+        items.extend(st.displays.iter().enumerate().map(|(i, m)| (format!("{word}{} · {}×{}", i + 1, m.w, m.h), place.as_ref() == Some(&m.name), Act::WallOn(Some(m.name.clone())))));
+        if !l.dry {
+            l.ui.segments(rect(r.x, r.y, r.w, 34.0), &items);
+        }
+    }
+    // With several screens that differ, none is the one of all.
+    let now = match &place {
+        Some(n) => Some(st.cfg.look.scene_on(n)),
+        None => {
+            let mut all = st.displays.iter().map(|m| st.cfg.look.scene_on(&m.name));
+            let first = all.next().unwrap_or(st.cfg.look.scene);
+            all.all(|s| s == first).then_some(first)
+        }
+    };
+    const COLS: usize = 5;
+    let tile = (l.a.w - 10.0 * (COLS - 1) as f32) / COLS as f32 * 9.0 / 16.0;
+    for row in Scene::ALL.chunks(COLS) {
+        let line = l.a.cut_top(tile + TITLE + 8.0);
+        if l.dry {
+            continue;
+        }
+        for (s, r) in row.iter().zip(line.columns(COLS, 10.0)) {
+            let (on, c) = (now == Some(*s), l.ui.c);
+            let r = rect(r.x, r.y, r.w, r.h - 8.0);
+            let shot = rect(r.x, r.y, r.w, tile);
+            match if *s == Scene::Off { st.wallpaper.clone() } else { Some(small(st, *s)) } {
+                Some(b) => l.ui.p.image(&b, shot, 12.0, 1.0),
+                None => l.ui.p.fill(shot, 12.0, c.card),
+            }
+            l.ui.p.stroke(shot, 12.0, if on { 2.0 } else { 1.0 }, if on { c.accent } else { c.line });
+            l.ui.center(scene_name(*s), rect(r.x, r.bottom() - TITLE + 3.0, r.w, 20.0), 12.5, if on { 600 } else { 400 }, if on { c.text } else { c.dim });
+            let (s, place) = (*s, place.clone());
+            l.ui.spot(r, scene_name(s), 12.0, Act::Set(Rc::new(move |c| c.look.set_scene(place.as_deref(), s)))).role = Role::Radio(on);
+        }
+    }
+    l.note(tr("They stand still while a window covers them and in battery saver, so they cost next to nothing."));
+    l.button(tr("Windows settings"), "", tr("Personalisation"), Act::Url("ms-settings:personalization-background".into()));
+}
+
+fn small(st: &State, s: Scene) -> Rc<Bitmap> {
+    let key = (crate::wall::Colors::of(&st.pal), minutes(st.now) / 60, smooth_core::i18n::language_code(), st.facts().home);
+    let mut kept = st.scenes.borrow_mut();
+    if kept.as_ref().is_none_or(|k| k.0 != key) {
+        // A record that plays, whatever is on now.
+        let facts = crate::wall::Facts { track: Some(crate::wall::sample()), ..st.facts() };
+        let all = Scene::ALL.iter().map(|s| crate::wall::picture(*s, key.0, &facts, 568, 320, 6.0)).map(|p| Bitmap::new(p.w, p.h, p.bgra)).collect();
+        *kept = Some((key, all));
+    }
+    let n = Scene::ALL.iter().position(|x| *x == s).unwrap_or(0);
+    kept.as_ref().map(|k| k.1[n].clone()).unwrap_or_else(|| Bitmap::new(1, 1, vec![0; 4]))
 }

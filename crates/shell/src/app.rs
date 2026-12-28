@@ -167,6 +167,8 @@ pub struct App {
     pub unsaved: Unsaved,
     lister: wins::Lister,
     walls: HashMap<isize, Rc<Bitmap>>,
+    /// The moving wallpaper.
+    desk: crate::wall::Desk,
     /// How full each limit was at the last look: account, limit, length.
     used_up: HashMap<(String, String, i64), f32>,
     /// When T3 Code last wrote something.
@@ -290,6 +292,7 @@ impl App {
             unsaved: Unsaved::default(),
             lister: wins::Lister::default(),
             walls: HashMap::new(),
+            desk: Default::default(),
             used_up: HashMap::new(),
             agents_at: None,
             hover: None,
@@ -703,7 +706,10 @@ impl App {
             Tick::Clean => crate::update::clean(),
             Tick::Save => self.save(),
             Tick::Restyle => self.restyle(),
-            Tick::Display => self.rebuild(),
+            Tick::Display => {
+                self.rebuild();
+                self.backdrop();
+            }
             Tick::Trim => {
                 if self.shown.panel.is_none() {
                     self.thin_out();
@@ -788,6 +794,7 @@ impl App {
             Ev::Visible(on) => {
                 self.screen_time();
                 self.visible = on;
+                self.backdrop();
                 self.dirty |= topic::CLOCK;
             }
             Ev::Power => {
@@ -940,6 +947,9 @@ impl App {
                 }
                 st.track = t;
                 self.dirty |= topic::MEDIA;
+                if self.st.shows_record() {
+                    self.backdrop();
+                }
             }
             Msg::Levels(v) => {
                 let playing = st.track.as_ref().is_some_and(|t| t.playing);
@@ -1100,6 +1110,7 @@ impl App {
                 Some(w) => {
                     st.weather = Some(w);
                     self.dirty |= topic::WEATHER;
+                    self.backdrop();
                 }
                 // Perhaps there is no network yet.
                 None => self.later(Tick::Weather, 60_000),
@@ -1203,6 +1214,24 @@ impl App {
             reduced: !sys.animations,
         };
         self.st.pal = Palette::new(dark, accent, cfg.look.tint);
+        self.backdrop();
+    }
+    /// Tell the moving wallpaper how things are now.
+    fn backdrop(&mut self) {
+        self.st.displays = util::monitors();
+        let st = &self.st;
+        self.desk.show(crate::wall::Order {
+            colors: crate::wall::Colors::of(&st.pal),
+            name: st.facts().name,
+            h24: st.h24(),
+            language: smooth_core::i18n::language_code(),
+            home: st.facts().home,
+            out: st.facts().out,
+            track: st.track.clone().filter(|_| st.shows_record()),
+            screens: st.displays.iter().map(|m| (m.clone(), st.cfg.look.scene_on(&m.name))).filter(|x| x.1 != smooth_core::config::Scene::Off).collect(),
+            still: !st.look.animations || st.battery.is_some_and(|b| b.saver),
+            hidden: !self.visible,
+        });
     }
     /// Without transparency in Windows there is nothing to blur.
     fn solid(&self) -> bool {
@@ -1584,6 +1613,7 @@ impl App {
         let b = power::battery();
         if b != before {
             self.st.battery = b;
+            self.backdrop();
             self.dirty |= topic::POWER;
         }
         power_source_changed(before, b)
@@ -2123,6 +2153,9 @@ impl App {
         }
         self.unsaved.config = true;
         self.after(Tick::Save, 400);
+        if was.general != now.general {
+            self.look();
+        }
         if was.look != now.look || was.general.language != now.general.language {
             if was.look.font != now.look.font {
                 self.gfx.shared.set_family(&now.look.font);
@@ -2154,6 +2187,7 @@ impl App {
         }
         if was.weather.town != now.weather.town {
             self.st.weather = None;
+            self.backdrop();
             self.st.towns.clear();
             self.later(Tick::Weather, 0);
         }
@@ -2226,6 +2260,7 @@ impl App {
     fn leave(&mut self) {
         self.screen_time();
         self.save();
+        self.desk = Default::default();
         audio::stop_listening();
         keys::stop();
         tray::stop();

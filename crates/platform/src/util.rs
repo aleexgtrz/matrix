@@ -156,6 +156,12 @@ pub struct SystemLook {
 fn ui_language() -> String {
     language_name(unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() })
 }
+/// The two letters of the country chosen in Windows.
+pub fn country() -> String {
+    let mut name = [0u16; 8];
+    unsafe { windows::Win32::Globalization::GetUserDefaultGeoName(&mut name) };
+    text(&name)
+}
 fn language_name(id: u16) -> String {
     let mut name = [0u16; 85];
     unsafe { windows::Win32::Globalization::LCIDToLocaleName(id as u32, Some(&mut name), 0) };

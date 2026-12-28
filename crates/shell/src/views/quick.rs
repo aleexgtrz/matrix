@@ -128,7 +128,10 @@ fn small(ui: &mut Ui, r: Rect, glyph: char, label: &str, on: Option<bool>, act: 
     let lit = on == Some(true);
     ui.p.fill(r, 12.0, if lit { c.raised } else { c.card });
     ui.p.icon(glyph, rect(r.x, r.y + 9.0, r.w, 24.0), 17.0, if lit { c.accent } else { c.text });
-    ui.center(label, rect(r.x + 3.0, r.bottom() - 25.0, r.w - 6.0, 16.0), 10.8, 400, if lit { c.text } else { c.dim });
+    // A long word gets a little smaller rather than lose its end.
+    let (w, size) = (r.w - 6.0, 10.8);
+    let size = size * (w / (ui.p.measure(label, size, 400) + 1.0)).clamp(0.85, 1.0);
+    ui.center(label, rect(r.x + 3.0, r.bottom() - 25.0, w, 16.0), size, 400, if lit { c.text } else { c.dim });
     let s = ui.spot(r, label, 12.0, act);
     if let Some(v) = on {
         s.role = Role::Toggle(v);

@@ -569,14 +569,16 @@ pub fn doing(p: Phase) -> &'static str {
         Phase::Working | Phase::Idle => tr("At work"),
     }
 }
+pub fn first_name(st: &State) -> &str {
+    if st.cfg.general.name.is_empty() {
+        st.user.split(' ').next().unwrap_or("")
+    } else {
+        &st.cfg.general.name
+    }
+}
 pub fn greeting(st: &State) -> String {
-    let hello = match minutes(st.now) / 60 {
-        5..=11 => tr("Good morning"),
-        12..=17 => tr("Good afternoon"),
-        18..=22 => tr("Good evening"),
-        _ => tr("Good night"),
-    };
-    let name = if st.cfg.general.name.is_empty() { st.user.split(' ').next().unwrap_or("") } else { &st.cfg.general.name };
+    let hello = crate::wall::hello(minutes(st.now) / 60);
+    let name = first_name(st);
     if name.is_empty() {
         hello.into()
     } else {

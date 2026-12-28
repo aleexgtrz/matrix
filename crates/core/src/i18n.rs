@@ -238,7 +238,7 @@ macro_rules! languages {
     };
 }
 // English first, then by name. A new language is added here and gets its file in `lang/`.
-languages!("en" "cs" "de" "es" "fr" "it" "hu" "pl" "pt" "vi" "tr" "ru" "ja" "zh-cn" "zh-tw" "ko");
+languages!("en" "ca" "cs" "de" "es" "fr" "it" "hu" "pl" "pt" "vi" "tr" "ru" "ja" "zh-cn" "zh-tw" "ko");
 
 pub fn locales() -> &'static [Locale] {
     &LOCALES
@@ -428,6 +428,8 @@ mod tests {
             ("zh-Hant-MO", "zh-tw"),
             ("pt-BR", "pt"),
             ("pt-PT", "pt"),
+            ("ca-ES", "ca"),
+            ("ca-ES-valencia", "ca"),
             ("es-MX", "es"),
             ("de-AT", "de"),
             ("ja-JP", "ja"),
@@ -444,6 +446,7 @@ mod tests {
         let all = [
             ("cs", "čtvrtek 24. prosince", "Prosinec 2026", "5 oken"),
             ("de", "Donnerstag, 24. Dezember", "Dezember 2026", "5 Fenster"),
+            ("ca", "dijous, 24 de desembre", "Desembre de 2026", "5 finestres"),
             ("es", "jueves, 24 de diciembre", "Diciembre de 2026", "5 ventanas"),
             ("hu", "december 24., csütörtök", "2026. december", "5 ablak"),
             ("vi", "Thứ Năm, 24 tháng 12", "Tháng 12, 2026", "5 cửa sổ"),
@@ -455,6 +458,8 @@ mod tests {
             set_language(code);
             assert_eq!([long_date(d), month_year(d), plural(5, "window", "windows")], [day, month, windows].map(String::from), "{code}");
         }
+        set_language("ca");
+        assert_eq!(long_date(crate::date::Date::new(2026, 4, 24)), "divendres, 24 d’abril");
         set_language("tr");
         assert_eq!((percent(50), exact(90)), ("%50".into(), "1dk 30sn".into()));
         set_language("fr");

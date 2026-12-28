@@ -6,8 +6,9 @@ use crate::{layout, views};
 use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{rgb, Color, Palette};
-use smooth_core::config::{Agents, Config, Island};
+use smooth_core::config::{Agents, Config, Island, Scene};
 use smooth_core::date::Date;
+use smooth_core::earth::EARTH;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Sky, Town, Weather};
 use smooth_core::i18n::tr;
@@ -28,6 +29,7 @@ use windows::core::Result;
 use windows::Win32::System::WinRT::*;
 
 /// `what out.png [light] [en|pl|ru|…] [scale=1.5] [wall=picture.jpg] [accent=#rrggbb]`
+/// A moving wallpaper is `wall-greeting` and so on, with `hour=9`, `after=6.0` (seconds), `w=2560 h=1440`, `sky=rain`, `quiet` for no music and `country=ES`.
 /// With an accent the picture is used as it is, so that several views can be put back into one scene.
 pub fn run(args: &[String]) -> Result<()> {
     unsafe {
@@ -59,6 +61,28 @@ pub fn run(args: &[String]) -> Result<()> {
                 st
             };
             return layers(&gfx, staged, icons, &dir, &names, scale);
+        }
+        if let Some(s) = name.strip_prefix("wall-") {
+            let Some(scene) = Scene::ALL.iter().copied().find(|x| format!("{x:?}").to_lowercase() == s) else {
+                eprintln!("unknown wallpaper: {s}");
+                std::process::exit(2);
+            };
+            if let Some(h) = val("hour").and_then(|h| h.parse::<i64>().ok()) {
+                st.now = st.day.at(h * 60);
+            }
+            if let Some((lon, lat)) = val("country").and_then(|c| EARTH.middle(EARTH.coded(c)?)) {
+                st.cfg.weather.town = Some(Town { name: String::new(), region: String::new(), lat: lat as f64, lon: lon as f64 });
+            }
+            if let Some(w) = &mut st.weather {
+                use smooth_core::feeds::Sky::*;
+                w.sky = [Clear, Partly, Cloudy, Fog, Rain, Snow, Storm].into_iter().find(|s| val("sky").is_some_and(|v| format!("{s:?}").eq_ignore_ascii_case(v))).unwrap_or(w.sky);
+            }
+            if has("quiet") {
+                st.track = None;
+            }
+            let num = |k: &str, or: f32| val(k).and_then(|v| v.parse().ok()).unwrap_or(or);
+            let px = crate::wall::picture(scene, crate::wall::Colors::of(&st.pal), &st.facts(), num("w", 1920.0) as u32, num("h", 1080.0) as u32, num("after", 6.0));
+            return os::image::save_png(std::path::Path::new(args.get(1).map_or("out.png", |s| s.as_str())), &px);
         }
         let Some(list) = pick(&mut st, name) else {
             eprintln!("unknown view: {name}");
@@ -676,6 +700,10 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     }
     st.recent = vec![("notepad.exe".into(), r"C:\Windows\notepad.exe".into()), ("win.ini".into(), r"C:\Windows\win.ini".into())];
     st.wallpapers = os::wallpaper::choices(12);
+    let screen = |n: &str, x, w, h| os::util::Monitor { id: x as isize, name: n.into(), x, y: 0, w, h, scale: 1.0, primary: x == 0 };
+    st.displays = vec![screen("A", 0, 2560, 1440), screen("B", 2560, 1920, 1080)];
+    st.wall_on = Some("B".into());
+    st.cfg.look.set_scene(Some("B"), Scene::Earth);
     st.towns = vec![];
     st
 }
