@@ -247,6 +247,7 @@ Processor = Processeur
 Disks = Disques
 Screen time = Temps d'écran
 Wallpaper = Fond d'écran
+Type to search = Rechercher
 Show desktop = Afficher le Bureau
 Basics = Essentiels
 Language = Langue

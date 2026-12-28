@@ -111,6 +111,8 @@ pub enum Island {
     Wallpaper,
     Tray,
     ShowDesktop,
+    /// A field that opens the search, as on the taskbar of Windows.
+    Search,
 }
 
 impl Island {
@@ -118,6 +120,7 @@ impl Island {
         Island::Status,
         Island::Pill,
         Island::Apps,
+        Island::Search,
         Island::Music,
         Island::Memory,
         Island::Cpu,
@@ -224,6 +227,15 @@ pub struct Bar {
 }
 
 impl Bar {
+    /// Put an island on the bar, or take it away. The search goes next to the apps, the others to the end.
+    pub fn toggle(&mut self, i: Island) {
+        if self.order.contains(&i) {
+            self.order.retain(|x| *x != i);
+        } else {
+            let apps = self.order.iter().position(|x| *x == Island::Apps).filter(|_| i == Island::Search);
+            self.order.insert(apps.unwrap_or(self.order.len()), i);
+        }
+    }
     pub fn toggle_tray_pin(&mut self, key: &str) {
         if self.tray_pins.iter().any(|k| k == key) {
             self.tray_pins.retain(|k| k != key);
@@ -524,6 +536,18 @@ mod tests {
         assert!(!saved.bar.magnify);
     }
 
+    #[test]
+    fn the_search_goes_next_to_the_apps() {
+        let mut c = Config::default();
+        let before = c.bar.order.clone();
+        assert!(!before.contains(&Island::Search));
+        c.bar.toggle(Island::Search);
+        assert!(c.bar.order.windows(2).any(|pair| pair == [Island::Search, Island::Apps]));
+        c.bar.toggle(Island::Search);
+        assert_eq!(c.bar.order, before);
+        c.bar.toggle(Island::ShowDesktop);
+        assert_eq!(c.bar.order.last(), Some(&Island::ShowDesktop));
+    }
     #[test]
     fn round_trip() {
         let mut c = Config::default();

@@ -19,6 +19,8 @@ pub const SLOT: f32 = 42.0;
 pub const ROUND: f32 = 12.0;
 /// The size of figures on the bar: just large enough to be made of dots.
 const FIGURE: f32 = 18.0;
+/// On a narrower screen the search is only its icon.
+const WIDE: f32 = 1500.0;
 /// The sprite of the mark, among those of the apps.
 const START: &str = "start:";
 /// The picture of a screenshot in the pill.
@@ -101,6 +103,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         s.tip = match i {
             Island::Ai if st.cfg.ai.detail == Detail::Rings => Some(s.detail.clone()),
             Island::ShowDesktop => Some(s.label.clone()),
+            Island::Search if ctx.w < WIDE => Some(s.label.clone()),
             _ => None,
         };
     }
@@ -168,6 +171,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
+        Island::Search => Some((tr("Search apps, files and the web").into(), Act::Toggle(What::Start))),
         Island::Status | Island::Apps | Island::Tray => None,
     }
 }
@@ -308,6 +312,15 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Tray => return tray(f, st, ctx),
         Island::Music => return music(f, st),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
+        Island::Search if ctx.w < WIDE => return f.add(H, |ui, r| ui.p.icon(g::SEARCH, r, 16.0, c.text)),
+        Island::Search => {
+            f.gap(13.0);
+            f.icon(g::SEARCH, 15.0, c.text);
+            f.gap(9.0);
+            let words = tr("Type to search");
+            let w = f.sh.measure(words, 13.0, 400, None).0.ceil() + 1.0;
+            return f.add(w.max(122.0) + 13.0, |ui, r| ui.text(words, r, 13.0, 400, c.dim));
+        }
         Island::Status => {
             f.gap(6.0);
             let chunk = |f: &mut Flow, label: &str, detail: String, act: Act, draw: &mut dyn FnMut(&mut Flow)| {
@@ -821,6 +834,14 @@ mod tests {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let st = State::new(Default::default(), look);
         assert!(matches!(whole(&st, Island::ShowDesktop), Some((_, Act::ShowDesktop))));
+    }
+
+    #[test]
+    fn the_search_opens_start() {
+        use super::*;
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let st = State::new(Default::default(), look);
+        assert!(matches!(whole(&st, Island::Search), Some((_, Act::Toggle(What::Start)))));
     }
 
     #[test]

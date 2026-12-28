@@ -247,6 +247,7 @@ Processor = Procesor
 Disks = Disky
 Screen time = Čas u obrazovky
 Wallpaper = Tapeta
+Type to search = Hledat
 Show desktop = Zobrazit plochu
 Basics = Základy
 Language = Jazyk

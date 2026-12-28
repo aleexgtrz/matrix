@@ -249,6 +249,7 @@ Processor = Processador
 Disks = Discos
 Screen time = Temps de pantalla
 Wallpaper = Fons de pantalla
+Type to search = Cerca
 Show desktop = Mostra l’escriptori
 Basics = Aspectes bàsics
 Language = Idioma
