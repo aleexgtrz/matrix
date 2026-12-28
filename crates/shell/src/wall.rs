@@ -433,9 +433,9 @@ impl Show {
             Scene::Earth => self.earth(f, t),
             Scene::Moon => self.luna(t),
             Scene::Mars => self.mars(t),
-            Scene::Forest | Scene::Cyberpunk | Scene::Turtle => places::draw(self.scene, &mut self.grid, &mut self.base, t),
+            Scene::Cyberpunk | Scene::Turtle => places::draw(self.scene, &mut self.grid, &mut self.base, t),
             Scene::Window => self.window(f, t),
-            Scene::Sagrada | Scene::Eiffel | Scene::Colosseum | Scene::BigBen | Scene::Liberty | Scene::Giza | Scene::Fuji => self.sight(f, t),
+            Scene::Sagrada | Scene::Eiffel | Scene::Fuji => self.sight(f, t),
             Scene::Contours => self.contours(t),
         }
         self.last = t;
@@ -939,88 +939,9 @@ impl Show {
             level(star)
         });
         let mid = w as f32 / 2.0;
-        let mut dot = |x: f32, y: f32, v: u8| self.grid.set((mid + x * k).floor() as i32, (floor - y * k).floor() as i32, v);
-        match scene {
-            Scene::BigBen => {
-                // It tells the real time.
-                let (cy, r) = (sights::DIAL.0 * sights::SMALL, sights::DIAL.1 * sights::SMALL);
-                let min = f.now.rem_euclid(43_200) as f32 / 60.0;
-                for i in 0..12 {
-                    let (s, c) = (i as f32 / 12.0 * std::f32::consts::TAU).sin_cos();
-                    dot(s * (r - 2.6), cy + c * (r - 2.6), 3);
-                }
-                for (turn, long, wide) in [(min / 720.0, r * 0.50, 1.0), (min.floor() / 60.0, r * 0.80, 0.5)] {
-                    let (s, c) = (turn * std::f32::consts::TAU).sin_cos();
-                    for i in 0..=40 {
-                        let far = long * i as f32 / 40.0;
-                        for side in [-wide, 0.0, wide] {
-                            dot(s * far + c * side * 0.6, cy + c * far - s * side * 0.6, 0);
-                        }
-                    }
-                }
-                // A bus goes over the bridge, and behind the tower.
-                let at = 160.0 - (t * 9.0).rem_euclid(420.0);
-                for i in 0..19 * 11 {
-                    let (bx, by) = (at + (i % 19) as f32, 14.6 + (i / 19) as f32);
-                    if bx < 14.0 || bx > 158.0 {
-                        continue;
-                    }
-                    let (a, b) = (i % 19, i / 19);
-                    let v = match b {
-                        0 if a == 3 || a == 4 || a == 14 || a == 15 => 12,
-                        0 => continue,
-                        3 | 4 | 7 | 8 if a % 3 != 0 => 14,
-                        _ => HOT | 13,
-                    };
-                    dot(bx, by, v);
-                }
-                // The great bell at the full hour, for those who can see it.
-                if f.now.rem_euclid(3600) < 12 {
-                    for i in 0..720 {
-                        let (s, c) = (i as f32 / 720.0 * std::f32::consts::TAU).sin_cos();
-                        for n in 0..3 {
-                            let far = 20.0 + ((t * 14.0) + n as f32 * 18.0).rem_euclid(54.0);
-                            if s.abs() > 0.5 {
-                                dot(s * far, cy + 14.0 + c * far, HOT | level(0.95 - far / 80.0));
-                            }
-                        }
-                    }
-                }
-            }
-            Scene::Giza => {
-                // A caravan, as slow as they are.
-                const CAMEL: [&str; 10] =
-                    [".........##..", ".........####", "....#....##..", "...###..##...", ".#########...", "#.########...", "#.########...", "..##...##....", "..#.#..#.#...", "..#.#..#.#..."];
-                for n in 0..5 {
-                    let at = (t * 2.6 + 60.0 - n as f32 * 21.0).rem_euclid(330.0) - 165.0;
-                    let step = (t * 2.2 + n as f32 * 1.3).sin();
-                    let foot = sights::dune(at + 6.0);
-                    for (row, text) in CAMEL.iter().enumerate() {
-                        for (i, _) in text.bytes().enumerate().filter(|c| c.1 == b'#') {
-                            // The legs of a pair meet at every step.
-                            let sway = if row < 8 || step < 0.0 {
-                                0.0
-                            } else if i == 2 || i == 7 {
-                                1.0
-                            } else {
-                                -1.0
-                            };
-                            dot(at + i as f32 + sway, foot + 10.0 - row as f32, 14);
-                        }
-                    }
-                    // Whoever rides has a lantern.
-                    for (a, b, v) in [(4.0, 9.0, 11), (5.0, 9.0, 11), (4.0, 10.0, 11), (5.0, 10.0, 11), (4.5, 11.0, 15), (7.0, 9.0, HOT | TOP), (7.0, 8.0, HOT | TOP)] {
-                        dot(at + a, foot + b, v);
-                    }
-                }
-            }
-            _ => {}
-        }
         // Water in front, and how much of what is above fits into it.
         let water = match scene {
             Scene::Sagrada => 3.4,
-            Scene::BigBen => 5.0,
-            Scene::Liberty => 4.0,
             Scene::Fuji => 2.3,
             _ => 0.0,
         };
@@ -1336,7 +1257,7 @@ fn run(from: Receiver<Order>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const ALL: [Scene; 22] = [
+    const ALL: [Scene; 17] = [
         Scene::Greeting,
         Scene::Clock,
         Scene::Alarm,
@@ -1349,12 +1270,7 @@ mod tests {
         Scene::Mars,
         Scene::Sagrada,
         Scene::Eiffel,
-        Scene::Colosseum,
-        Scene::BigBen,
-        Scene::Liberty,
-        Scene::Giza,
         Scene::Fuji,
-        Scene::Forest,
         Scene::Cyberpunk,
         Scene::Turtle,
         Scene::Window,

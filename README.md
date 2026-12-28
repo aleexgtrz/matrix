@@ -19,8 +19,8 @@ programa es suyo; aquí cambia sobre todo el aspecto. Todo lo que sabe hacer est
 - La música tiene su propio elemento en la barra, con su panel. El saludo ya no está: el panel de inicio se abre desde el reloj.
 - Un campo de búsqueda para la barra, como el de Windows. Viene apagado y se enciende en *Configuración → Barra*.
 - Todos los elementos de la barra miden lo mismo. El volumen y los avisos salen junto a ella, sin mover nada.
-- Veintidós fondos de escritorio animados hechos de puntos, en *Configuración → Fondo de pantalla*: un saludo con tu nombre que cambia
-  con la hora y el idioma, reloj, despertador, tocadiscos (gira con tu música), año, olas, lluvia, la Tierra (con tu país resaltado), la Luna, Marte, la Sagrada Familia, la torre Eiffel, el Coliseo, el Big Ben (da la hora), la Estatua de la Libertad, Giza, el monte Fuji, un bosque de noche, una ciudad cyberpunk, una tortuga gigante que camina con un pueblo encima, una ventana con el tiempo de tu ciudad y relieve. Cada pantalla puede tener el suyo. Se paran cuando una ventana los tapa.
+- Diecisiete fondos de escritorio animados hechos de puntos, en *Configuración → Fondo de pantalla*: un saludo con tu nombre que cambia
+  con la hora y el idioma, reloj, despertador, tocadiscos (gira con tu música), año, olas, lluvia, la Tierra (con tu país resaltado), la Luna, Marte, la Sagrada Familia, la torre Eiffel, el monte Fuji, una ciudad cyberpunk, una tortuga gigante que camina con un pueblo encima, una ventana con el tiempo de tu ciudad y relieve. Cada pantalla puede tener el suyo. Se paran cuando una ventana los tapa.
 - Interfaz también en catalán.
 - Nombre, icono y carpeta de datos propios (`%LOCALAPPDATA%\Matriz`). Las actualizaciones vienen apagadas.
 

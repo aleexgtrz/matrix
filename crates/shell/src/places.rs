@@ -1,13 +1,10 @@
-//! Places that are nowhere: a forest at night, a city of neon, and a turtle that carries a village. For the wallpaper.
+//! Places that are nowhere: a city of neon and a turtle that carries a village. For the wallpaper.
 //!
 //! As in `sights`, `x` goes from the middle and `y` up, in the dots of a screen that is 160 high. What never moves is worked out once.
 use crate::sights::line;
 use crate::wall::{chance, level, noise, Grid, HOT, TOP};
 use smooth_core::config::Scene;
 use std::f32::consts::{PI, TAU};
-
-/// Kinds of dots in what never moves. The lower half of a byte is how strong they are.
-const KIND: u8 = 0xF0;
 
 struct Space {
     k: f32,
@@ -74,199 +71,14 @@ pub fn draw(scene: Scene, g: &mut Grid, base: &mut Vec<u8>, t: f32) {
     let s = Space::of(g);
     if base.is_empty() {
         let still: fn(f32, f32) -> u8 = match scene {
-            Scene::Forest => woods,
             Scene::Cyberpunk => streets,
             _ => |_, _| 0,
         };
         *base = (0..g.w * g.h).map(|i| s.at(i % g.w, i / g.w)).map(|(x, y)| still(x, y)).collect();
     }
     match scene {
-        Scene::Forest => forest(g, &s, base, t),
         Scene::Cyberpunk => city(g, &s, base, t),
         _ => turtle(g, &s, t),
-    }
-}
-
-// ---- The forest
-
-const SHORE: f32 = 27.0;
-const FAR: u8 = 0x10;
-const MIDDLE: u8 = 0x20;
-const NEAR: u8 = 0x30;
-const MOON: (f32, f32, f32) = (30.0, 116.0, 21.0);
-
-/// A fir with its foot at zero. How bright it is, with the moon to its right or left.
-fn fir(x: f32, y: f32, high: f32, seed: usize, moon: f32) -> Option<f32> {
-    let f = y / high;
-    if !(0.0..1.0).contains(&f) {
-        return None;
-    }
-    if f < 0.10 {
-        return (x.abs() < high * 0.018 + 0.5).then_some(0.6);
-    }
-    // Branches in tiers, each hangs over the one below.
-    let tiers = 7.0 + chance(seed, 1, 201) * 4.0;
-    let up = (1.0 - f) / 0.90 * tiers;
-    let rough = (chance((x + 300.0) as usize, (y / 1.5) as usize + seed * 7, 202) - 0.5) * high * 0.035;
-    let wide = high * 0.225 * (up.floor() * 0.72 + up.fract() * 1.55 + 0.12) / tiers + rough;
-    if x.abs() > wide {
-        return None;
-    }
-    let side = (x / wide.max(0.6) * moon).clamp(-1.0, 1.0);
-    Some(0.70 + 1.5 * side.max(0.0).powi(5) + 0.35 * (up.fract() - 0.5))
-}
-
-/// The nearest fir of a row that is at a place.
-fn row(x: f32, y: f32, wide: f32, foot: impl Fn(f32) -> f32, highs: (f32, f32), seed: usize, stands: impl Fn(f32) -> bool) -> Option<f32> {
-    let n = ((x + 600.0) / wide).floor() as i32;
-    (n - 2..=n + 2)
-        .filter_map(|i| {
-            let r = |k| chance(i as usize, k, 203 + seed as u32);
-            let at = (i as f32 + 0.2 + 0.6 * r(1)) * wide - 600.0;
-            if !stands(at) {
-                return None;
-            }
-            fir(x - at, y - foot(at), highs.0 + (highs.1 - highs.0) * r(2), i as usize + seed * 100, (MOON.0 - at).signum())
-        })
-        .reduce(f32::max)
-}
-
-fn bank(x: f32) -> f32 {
-    // The land comes down to the water from both sides.
-    ((x.abs() - 62.0).max(0.0) * 0.34).min(20.0) - 2.0 + noise(x * 0.06 + 50.0, 0.0, 4096, 204) * 4.0
-}
-
-fn woods(x: f32, y: f32) -> u8 {
-    let near = |v: f32| NEAR | level(v).max(1);
-    if let Some(v) = row(x, y, 27.0, |a| bank(a) + 2.0, (92.0, 138.0), 1, |a| a.abs() > 80.0) {
-        return near(v * 0.19);
-    }
-    if y < bank(x) && x.abs() > 40.0 {
-        let grass = bank(x) - y < 1.2;
-        return near(if grass { 0.42 } else { 0.10 + 0.10 * noise(x * 0.4 + 90.0, y * 0.6, 4096, 205) });
-    }
-    if y < SHORE {
-        return 0;
-    }
-    if let Some(v) = row(x, y, 14.0, |a| SHORE - 1.0 + (a.abs() * 0.05).min(7.0), (34.0, 66.0), 2, |a| a.abs() > 27.0) {
-        return MIDDLE | level(v * 0.33).max(1);
-    }
-    if y < SHORE + 2.0 + noise(x * 0.1 + 60.0, 0.0, 4096, 206) * 3.0 {
-        return MIDDLE | 4;
-    }
-    let hill = 38.0 + noise(x * 0.02 + 70.0, 0.0, 4096, 207) * 26.0;
-    if let Some(v) = row(x, y, 8.0, |a| 34.0 + noise(a * 0.02 + 70.0, 0.0, 4096, 207) * 26.0, (17.0, 32.0), 3, |_| true) {
-        return FAR | level(v * 0.56).max(2);
-    }
-    if y < hill {
-        return FAR | 4;
-    }
-    let (dx, dy) = (x - MOON.0, y - MOON.1);
-    if dx.hypot(dy) < MOON.2 {
-        let seas = noise(dx * 0.11 + 40.0, dy * 0.11 + 40.0, 4096, 208) * 0.7 + noise(dx * 0.3 + 40.0, dy * 0.3 + 40.0, 4096, 209) * 0.3;
-        return 0x40 | level(1.0 - ((seas - 0.42) * 1.9).clamp(0.0, 0.5));
-    }
-    0
-}
-
-/// A deer by the water. `down` says how far it has lowered its head to drink.
-fn deer(x: f32, y: f32, down: f32) -> bool {
-    let near = |a, b, wide: f32| line(x, y, a, b) < wide;
-    let (hx, hy) = (13.0 + 3.5 * down, 24.0 - 20.5 * down);
-    let body = (x / 9.5).powi(2) + ((y - 13.5 - x * 0.05) / 3.9).powi(2) < 1.0;
-    let legs = [(-7.5, -8.3), (-5.6, -5.0), (5.6, 5.2), (7.4, 8.2)].iter().any(|(a, b)| near((*a, 12.0), (a + (b - a) * 2.0, 6.0), 0.95) || near((a + (b - a) * 2.0, 6.0), (*b, 0.0), 0.7));
-    let neck = near((7.0, 15.0), (hx - 1.0, hy), 2.0);
-    // Its head turns down with the neck.
-    let (s, c) = (-0.35 - 0.75 * down).sin_cos();
-    let head = near((hx - 0.5, hy + 0.3), (hx + 4.6 * c, hy + 4.6 * s), 1.35);
-    let part = |a: (f32, f32), b: (f32, f32)| {
-        let turn = |p: (f32, f32)| {
-            let (s, c) = (-1.5 * down).sin_cos();
-            (hx - 1.0 + p.0 * c - p.1 * s, hy + 1.0 + p.0 * s + p.1 * c)
-        };
-        near(turn(a), turn(b), 0.6)
-    };
-    let horns =
-        [((0.0, 0.0), (-2.5, 5.0)), ((-2.5, 5.0), (-1.0, 10.0)), ((-1.8, 3.6), (1.6, 6.6)), ((-2.3, 6.0), (-5.4, 8.6)), ((0.8, 0.0), (3.4, 4.2)), ((3.4, 4.2), (4.4, 8.6)), ((3.0, 3.6), (6.0, 5.4))]
-            .iter()
-            .any(|(a, b)| part(*a, *b));
-    body || legs || neck || head || horns || near((-9.0, 15.5), (-11.0, 13.0), 0.9)
-}
-
-fn forest(g: &mut Grid, s: &Space, base: &[u8], t: f32) {
-    let w = g.w;
-    g.each(|gx, gy| {
-        let v = base[gy * w + gx];
-        let (x, y) = s.at(gx, gy);
-        // Mist between the rows, and none in front of the nearest.
-        let mist = |low: f32, high: f32, most: f32| {
-            let f = ((y - low) / (high - low)).clamp(0.0, 1.0);
-            let n = noise(x * 0.022 + t * 0.045 + 200.0, y * 0.10 + 20.0, 4096, 210) * 0.7 + noise(x * 0.05 - t * 0.07 + 400.0, y * 0.2 + 20.0, 4096, 211) * 0.3;
-            level((n * 1.5 - 0.35).max(0.0) * (f * PI).sin() * most)
-        };
-        match v & KIND {
-            NEAR => v & TOP,
-            MIDDLE => (v & TOP).max(mist(SHORE - 8.0, 56.0, 0.85)),
-            FAR => (v & TOP).max(mist(24.0, 84.0, 0.95)),
-            0x40 => v & TOP,
-            _ => {
-                let d = (x - MOON.0).hypot(y - MOON.1) - MOON.2;
-                level(0.24 * (1.0 - d / 42.0).max(0.0)).max(star(gx, gy, t))
-            }
-        }
-    });
-    // A star falls now and then.
-    let (n, since) = ((t / 13.0) as usize, t % 13.0 - 6.0);
-    if (0.0..1.1).contains(&since) {
-        let (x, y) = (-110.0 + chance(n, 1, 212) * 90.0, 152.0 - chance(n, 2, 212) * 14.0);
-        for i in 0..26 {
-            let far = since * 62.0 - i as f32;
-            if far > 0.0 {
-                s.dot(g, x + far, y - far * 0.42, level((1.0 - i as f32 / 26.0) * (1.2 - since).min(1.0)));
-            }
-        }
-    }
-    mirror(g, s, SHORE, 3.6, 0.72, t, |gx, gy| base[gy * w + gx] & KIND != NEAR);
-    // It lifts its head for a while, then drinks again.
-    let way = (t % 22.0) / 22.0;
-    let down = ((way - 0.42) / 0.09).clamp(0.0, 1.0) - ((way - 0.86) / 0.09).clamp(0.0, 1.0);
-    let down = down * down * (3.0 - 2.0 * down);
-    let (dx, dy) = (-58.0, 21.0);
-    s.part(g, (-100.0, -24.0), (dy - 6.0, dy + 1.0), |x, y| {
-        let top = dy + 0.5 - ((x + 62.0) / 21.0).powi(4) * 2.0;
-        (y < top && (x + 62.0).abs() < 32.0 && y > dy - 4.0 - noise(x * 0.3 + 90.0, 0.0, 4096, 213) * 2.0).then_some(if top - y < 1.1 { 8 } else { 2 })
-    });
-    let one = |x: f32, y: f32| deer((x - dx) / 1.35, (y - dy) / 1.35, down);
-    s.part(g, (dx - 24.0, dx + 34.0), (dy - 1.0, dy + 54.0), |x, y| one(x, y).then(|| if !one(x + 1.0 / s.k, y) || !one(x, y + 1.0 / s.k) || !one(x - 1.0 / s.k, y) { 15 } else { 9 }));
-    if down > 0.95 {
-        // Rings in the water where it drinks.
-        let far = (t * 3.2) % 11.0;
-        for i in 0..80 {
-            let (a, b) = (i as f32 / 80.0 * TAU).sin_cos();
-            s.dot(g, dx + 27.0 + a * far, 18.0 + b * far * 0.28, level(0.75 - far * 0.06));
-        }
-    }
-    // An owl looks out of the firs.
-    if (t % 5.3) > 0.22 {
-        for x in [-111.0, -110.0, -106.0, -105.0] {
-            s.dot(g, x, 74.0, HOT | TOP);
-            s.dot(g, x, 75.0, HOT | TOP);
-        }
-    }
-    // Fireflies.
-    for i in 0..38 {
-        let r = |n| chance(i, n, 214);
-        let x = (r(1) - 0.5) * 270.0 + (t * (0.15 + 0.2 * r(2)) + r(3) * 6.0).sin() * 13.0;
-        let y = 12.0 + r(4) * r(4) * 62.0 + (t * (0.2 + 0.25 * r(5)) + r(6) * 6.0).sin() * 7.0;
-        let glow = (t * (0.5 + 0.7 * r(7)) + r(8) * 6.0).sin();
-        if glow > -0.2 {
-            s.dot(g, x, y, HOT | level(0.45 + 0.55 * glow));
-            if glow > 0.75 {
-                for (a, b) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
-                    s.dot(g, x + a / s.k, y + b / s.k, HOT | 5);
-                }
-            }
-        }
     }
 }
 
@@ -861,7 +673,7 @@ mod tests {
     #[test]
     #[ignore = "only to see how long a picture takes"]
     fn how_long_a_picture_takes() {
-        for scene in [Scene::Forest, Scene::Cyberpunk, Scene::Turtle] {
+        for scene in [Scene::Cyberpunk, Scene::Turtle] {
             let (mut g, mut base) = (Grid::new(284, 160), vec![]);
             draw(scene, &mut g, &mut base, 0.0);
             let from = std::time::Instant::now();
