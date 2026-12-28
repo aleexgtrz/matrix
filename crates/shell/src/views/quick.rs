@@ -106,13 +106,12 @@ fn head(ui: &mut Ui, a: &mut Rect, title: &str, switch: Option<(bool, Act)>) {
 #[allow(clippy::too_many_arguments)]
 fn wide(ui: &mut Ui, r: Rect, glyph: char, title: &str, sub: &str, on: bool, act: Act, more: Option<Act>) {
     let c = ui.c;
-    ui.p.fill(r, 12.0, c.card);
     if act.leaves() {
         ui.p.icon(g::WINDOWS, rect(r.right() - 18.0, r.y + 8.0, 10.0, 10.0), 9.0, c.faint);
     }
     let s = ui.spot(r, &format!("{title}: {sub}"), 12.0, act);
     s.role = Role::Toggle(on);
-    let mut a = r.inset(11.0, 0.0);
+    let mut a = r.inset(6.0, 0.0);
     let i = a.cut_left(36.0).center(36.0, 36.0);
     ui.p.circle(i.cx(), i.cy(), 18.0, if on { c.accent } else { c.track });
     ui.p.icon(glyph, i, 16.0, if on { c.on_accent } else { c.text });
@@ -129,7 +128,6 @@ fn wide(ui: &mut Ui, r: Rect, glyph: char, title: &str, sub: &str, on: bool, act
 fn small(ui: &mut Ui, r: Rect, glyph: char, label: &str, on: Option<bool>, act: Act) {
     let c = ui.c;
     let lit = on == Some(true);
-    ui.p.fill(r, 12.0, if lit { c.raised } else { c.card });
     ui.p.icon(glyph, rect(r.x, r.y + 9.0, r.w, 24.0), 17.0, if lit { c.accent } else { c.text });
     // A long word gets a little smaller rather than lose its end.
     let (w, size) = (r.w - 6.0, 10.8);
@@ -329,8 +327,7 @@ fn power(ui: &mut Ui, mut a: Rect) {
     if let Some(b) = &st.battery {
         let mut r = a.cut_top(64.0);
         a.cut_top(12.0);
-        ui.card(r);
-        r = r.inset(16.0, 0.0);
+        r = r.inset(4.0, 0.0);
         let ring = r.cut_left(44.0);
         let col = if b.percent <= 15 && !b.plugged { c.bad } else { c.good };
         ui.p.ring(ring.cx(), ring.cy(), 18.0, 4.5, b.percent as f32 / 100.0, col, c.track);
@@ -362,8 +359,7 @@ fn power(ui: &mut Ui, mut a: Rect) {
 
 fn choice(ui: &mut Ui, r: Rect, label: &str, on: bool, act: Act) {
     let c = ui.c;
-    ui.p.fill(r, 12.0, if on { c.accent.alpha(0.22) } else { c.card });
-    let mut a = r.inset(14.0, 0.0);
+    let mut a = r.inset(4.0, 0.0);
     if on {
         ui.p.icon(g::CHECK, a.cut_right(20.0), 13.0, c.accent);
     }
@@ -381,9 +377,8 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 let key = st.tray[i].pin_key.clone();
                 let label = tray_label(st, i);
                 let on = st.cfg.bar.tray_pins.contains(&key);
-                ui.p.fill(r, 13.0, c.card);
-                ui.toggle(r, 12.0, 13.0, on, &label, toggle_pin(key));
-                let mut row = r.inset(12.0, 0.0);
+                ui.toggle(r, 8.0, 13.0, on, &label, toggle_pin(key));
+                let mut row = r.inset(8.0, 0.0);
                 ui.picture(&IconRef::File(format!("tray:{i}")), row.cut_left(22.0).center(16.0, 16.0));
                 row.cut_left(10.0);
                 row.cut_right(54.0);

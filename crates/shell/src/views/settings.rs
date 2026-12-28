@@ -1,21 +1,20 @@
 //! Settings. Each page is a list of rows; every change applies at once.
-use super::bar::{limit, utc};
 use super::welcome::mark;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::Bitmap;
 use smooth_core::config::*;
 use smooth_core::date::minutes;
-use smooth_core::i18n::{plural, tr};
+use smooth_core::i18n::tr;
 use smooth_core::release::Version;
-use smooth_core::usage::seats;
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
 
 pub const W: f32 = 1000.0;
 pub const H: f32 = 620.0;
 const NAV: f32 = 240.0;
-const ROW_PAD: f32 = 16.0;
+/// Rows have nothing behind them. What lights up under the pointer reaches this far beyond their words.
+const ROW_PAD: f32 = 12.0;
 const ROW_RADIUS: f32 = 14.0;
 
 fn page(p: Page) -> (char, &'static str) {
@@ -28,7 +27,6 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Search => (g::SEARCH, tr("Start and search")),
         Page::Alerts => (g::BELL, tr("Notifications")),
         Page::Keys => (g::KEYBOARD, tr("Shortcuts")),
-        Page::Ai => (g::BOLT, tr("AI limits")),
         Page::Feeds => (g::GLOBE, tr("Weather and accounts")),
         Page::Privacy => (g::SHIELD, tr("Privacy")),
         Page::About => (g::INFO, tr("About")),
@@ -67,6 +65,7 @@ pub fn draw(ui: &mut Ui, p: Page) {
     ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
     ui.text(page(p).1, head, 20.0, 600, c.text);
     a.cut_top(8.0);
+    let a = a.inset(-ROW_PAD, 0.0);
     // Measure the page by laying it out without painting.
     let h = {
         let mut l = List { ui, a: rect(0.0, 0.0, a.w, 1e5), dry: true };
@@ -94,20 +93,19 @@ impl List<'_, '_, '_> {
         self.a.cut_top(8.0);
         let r = self.a.cut_top(28.0);
         if !self.dry {
-            self.ui.text(&s.to_uppercase(), r.inset(4.0, 0.0), 12.0, 600, self.ui.c.dim);
+            self.ui.text(&s.to_uppercase(), r.inset(ROW_PAD, 0.0), 12.0, 600, self.ui.c.dim);
         }
     }
-    /// Inline controls use the padded content area. A switch uses the entire card.
+    /// Inline controls use the padded content area. A switch uses the entire row.
     fn row(&mut self, title: &str, sub: &str, ctl: f32) -> Option<Rect> {
-        self.card(title, sub, ctl).map(|r| r.inset(ROW_PAD, 0.0))
+        self.line(title, sub, ctl).map(|r| r.inset(ROW_PAD, 0.0))
     }
-    fn card(&mut self, title: &str, sub: &str, ctl: f32) -> Option<Rect> {
+    fn line(&mut self, title: &str, sub: &str, ctl: f32) -> Option<Rect> {
         let r = self.a.cut_top(if sub.is_empty() { 50.0 } else { 62.0 }).inset(0.0, 3.0);
         if self.dry {
             return None;
         }
         let c = self.ui.c;
-        self.ui.p.fill(r, ROW_RADIUS, c.card);
         let q = r.inset(ROW_PAD, 0.0);
         let w = q.w - ctl - 14.0;
         if sub.is_empty() {
@@ -122,7 +120,7 @@ impl List<'_, '_, '_> {
         self.switch(title, sub, on, Act::Set(Rc::new(f)));
     }
     fn switch(&mut self, title: &str, sub: &str, on: bool, act: Act) {
-        if let Some(r) = self.card(title, sub, 44.0) {
+        if let Some(r) = self.line(title, sub, 44.0) {
             self.ui.toggle(r, ROW_PAD, ROW_RADIUS, on, title, act);
         }
     }
@@ -164,11 +162,11 @@ impl List<'_, '_, '_> {
         }
     }
     fn note(&mut self, s: &str) {
-        let w = self.a.w - 8.0;
+        let w = self.a.w - 2.0 * ROW_PAD;
         let h = self.ui.p.shared().measure(s, 12.5, 400, Some(w)).1;
         let r = self.a.cut_top(h + 12.0);
         if !self.dry {
-            self.ui.para(s, rect(r.x + 4.0, r.y + 4.0, w, h), 12.5, self.ui.c.dim);
+            self.ui.para(s, rect(r.x + ROW_PAD, r.y + 4.0, w, h), 12.5, self.ui.c.dim);
         }
     }
 }
@@ -186,11 +184,12 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Pill => tr("Pill"),
         Island::Apps => tr("Apps"),
         Island::Music => tr("Music"),
+        Island::Timer => tr("Timer"),
+        Island::Clipboard => tr("Clipboard"),
         Island::Memory => tr("Memory"),
         Island::Cpu => tr("Processor"),
         Island::Disk => tr("Disks"),
         Island::Network => tr("Network"),
-        Island::Ai => tr("AI limits"),
         Island::Github => "GitHub",
         Island::ScreenTime => tr("Screen time"),
         Island::ShowDesktop => tr("Show desktop"),
@@ -245,6 +244,7 @@ fn rows(l: &mut List, p: Page) {
         Page::Bar => {
             l.section(tr("Position"));
             l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
+            l.pick(tr("Bar style"), tr("In islands, or from side to side like the one of Windows"), picks!(cfg.bar.full, bar.full; tr("Floating") => false, tr("Full width") => true));
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
             if cfg.bar.all_screens {
                 l.pick(
@@ -253,7 +253,9 @@ fn rows(l: &mut List, p: Page) {
                     picks!(cfg.bar.apps_on, bar.apps_on; tr("All") => AppsOn::Everywhere, tr("All on main") => AppsOn::MainAndOwn, tr("Only its own") => AppsOn::Own),
                 );
             }
-            l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), cfg.bar.floating_panels, |c| c.bar.floating_panels ^= true);
+            if !cfg.bar.full {
+                l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), cfg.bar.floating_panels, |c| c.bar.floating_panels ^= true);
+            }
             l.pick(
                 tr("Hide by itself"),
                 tr("Touch the screen edge to bring it back"),
@@ -296,8 +298,6 @@ fn rows(l: &mut List, p: Page) {
             if !st.music_apart() {
                 l.toggle(tr("Music"), "", cfg.home.media, |c| c.home.media ^= true);
             }
-            l.toggle(tr("Timer and focus"), "", cfg.home.timer, |c| c.home.timer ^= true);
-            l.toggle(tr("Stash"), tr("Remembers what you copied"), cfg.home.stash, |c| c.home.stash ^= true);
             l.toggle(tr("To do"), "", cfg.home.todo, |c| c.home.todo ^= true);
             l.toggle(tr("Notifications"), "", cfg.home.notifications, |c| c.home.notifications ^= true);
             l.toggle(tr("Calendar"), "", cfg.home.calendar, |c| c.home.calendar ^= true);
@@ -328,7 +328,7 @@ fn rows(l: &mut List, p: Page) {
             l.section("T3 Code");
             l.pick(
                 tr("Agents"),
-                if st.found.t3.is_some() { tr("The pill tells, a click opens the thread") } else { tr("T3 Code is not on this computer") },
+                if smooth_platform::agents::root().is_some_and(|r| r.is_dir()) { tr("The pill tells, a click opens the thread") } else { tr("T3 Code is not on this computer") },
                 picks!(cfg.alerts.agents, alerts.agents; tr("Off") => Agents::Off, tr("When needed") => Agents::Needed, tr("Also when done") => Agents::All),
             );
             l.section(tr("From other programs"));
@@ -374,66 +374,6 @@ fn rows(l: &mut List, p: Page) {
                 }
             }
             l.note(tr("While a window that runs as administrator is in front, Windows keeps these keys to itself."));
-        }
-        Page::Ai => {
-            l.section(tr("Where the numbers come from"));
-            match st.found.t3 {
-                Some(n) => {
-                    let sub = format!("{} {}", tr("Found:"), plural(n as u64, "account with limits", "accounts with limits"));
-                    l.toggle("T3 Code", &sub, cfg.ai.t3, |c| c.ai.t3 ^= true)
-                }
-                None => {
-                    l.row("T3 Code", tr("Not on this PC. It knows the limits of all accounts you use in it"), 0.0);
-                }
-            }
-            let (now, sub) = match (cfg.ai.claude, st.claude_ready, st.found.claude) {
-                (true, true, _) => (Claude::Code, tr("Connected: limits update while you use it")),
-                (true, _, true) => (Claude::App, tr("Claude Code also tells when limits start over")),
-                (false, _, true) => (Claude::Off, tr("Nothing is read")),
-                _ => (Claude::Off, tr("Reads your limits from Claude Code, never your account")),
-            };
-            let mut ways = vec![(tr("Off"), Claude::Off), (tr("App"), Claude::App), ("Claude Code", Claude::Code)];
-            ways.retain(|w| w.1 != Claude::App || st.found.claude);
-            l.choose("Claude", sub, &ways.into_iter().map(|(n, c)| (n.to_string(), now == c, Act::Claude(c))).collect::<Vec<_>>());
-            l.toggle("Codex", tr("Reads what it writes down on this PC"), cfg.ai.codex, |c| c.ai.codex ^= true);
-            for (i, s) in cfg.ai.sources.iter().enumerate() {
-                let name = if s.starts_with("https://") { short_url(s) } else { smooth_platform::util::file_stem(s) };
-                let sub = match st.found.own.get(i) {
-                    Some(0) => tr("No limits in there").to_string(),
-                    Some(n) => plural(*n as u64, "account with limits", "accounts with limits"),
-                    None => String::new(),
-                };
-                let gone = s.clone();
-                l.button(&name, &sub, tr("Remove"), Act::Set(Rc::new(move |c| c.ai.sources.retain(|x| *x != gone))));
-            }
-            l.field(tr("Something else"), tr("A JSON file or an https:// address"), Field::Limits, "C:\\…\\limits.json");
-            l.button(tr("Example of such a file"), tr("Any program or script can write one"), tr("Copy"), Act::Copy(EXAMPLE.into()));
-            if !st.accounts.is_empty() {
-                l.section(tr("Accounts"));
-                for (p, seat) in st.accounts.iter().zip(seats(&cfg.ai, &st.accounts)) {
-                    let used = p.main(cfg.ai.number, utc(st)).map_or(String::new(), |w| limit(&cfg.ai, w.used));
-                    let sub = if p.maker == p.name { used } else { format!("{}, {used}", p.maker) };
-                    let to = |s: Seat| -> Change {
-                        let id = p.id.clone();
-                        Rc::new(move |c: &mut Config| {
-                            c.ai.accounts.insert(id.clone(), s);
-                        })
-                    };
-                    l.pick(&p.name, &sub, &[(tr("On the bar"), Seat::Bar), (tr("In the panel"), Seat::Panel), (tr("Hidden"), Seat::Hidden)].map(|(n, s)| (n, seat == s, to(s))));
-                }
-            }
-            l.section(tr("On the bar"));
-            l.pick(
-                tr("How much to show"),
-                tr("A click always shows everything"),
-                picks!(cfg.ai.detail, ai.detail; tr("Only rings") => Detail::Rings, tr("Numbers") => Detail::Numbers, tr("Names too") => Detail::Names),
-            );
-            l.pick(tr("Numbers and rings show"), "", picks!(cfg.ai.count, ai.count; tr("What is left") => Count::Left, tr("What is used") => Count::Used));
-            l.pick(tr("Which limit"), "", picks!(cfg.ai.number, ai.number; tr("The most used") => Number::Fullest, tr("Session") => Number::Session, tr("Week") => Number::Week));
-            let on = cfg.bar.order.contains(&Island::Ai);
-            l.switch(tr("Show this island"), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != Island::Ai) } else { c.bar.order.push(Island::Ai) })));
-            l.section(tr("Notifications"));
-            l.toggle(tr("Tell me about my limits"), tr("When one is nearly used up, and when it is back"), cfg.ai.warn, |c| c.ai.warn ^= true);
         }
         Page::Feeds => {
             l.section(tr("Weather"));
@@ -494,9 +434,6 @@ fn rows(l: &mut List, p: Page) {
     }
 }
 
-/// Limits from anywhere, in the format of `usage::own`.
-const EXAMPLE: &str = r#"{"name": "Budget", "windows": [{"label": "Tokens", "used": 40, "of": 200, "resets_at": "2027-02-01", "minutes": 43200}]}"#;
-
 fn accent(l: &mut List) {
     let st = l.ui.st;
     let cur = st.cfg.look.accent.clone();
@@ -551,6 +488,7 @@ pub fn scene_name(s: Scene) -> &'static str {
         Scene::Mars => tr("Mars"),
         Scene::Sagrada => tr("Sagrada Familia"),
         Scene::Fuji => tr("Mount Fuji"),
+        Scene::Bridge => tr("Bridge"),
         Scene::Cyberpunk => tr("Cyberpunk"),
         Scene::Turtle => tr("Turtle"),
         Scene::Window => tr("Window"),
@@ -566,16 +504,18 @@ fn scenes(l: &mut List) {
     // A screen that is gone is not chosen any more.
     let place = st.wall_place().map(str::to_string);
     if st.displays.len() > 1 {
-        let r = l.a.cut_top(44.0);
+        let r = l.a.cut_top(44.0).inset(ROW_PAD, 0.0);
         let word = if st.displays.len() < 4 { format!("{} ", tr("Display")) } else { String::new() };
-        let mut items = vec![(tr("On every screen").to_string(), place.is_none(), Act::WallOn(None))];
-        items.extend(st.displays.iter().enumerate().map(|(i, m)| (format!("{word}{} · {}×{}", i + 1, m.w, m.h), place.as_ref() == Some(&m.name), Act::WallOn(Some(m.name.clone())))));
+        let mut items =
+            vec![(tr("On every screen").to_string(), place.is_none() && !st.across(), Act::WallOn(Place::Each)), (tr("Across all screens").to_string(), st.across(), Act::WallOn(Place::Across))];
+        items.extend(st.displays.iter().enumerate().map(|(i, m)| (format!("{word}{} · {}×{}", i + 1, m.w, m.h), place.as_ref() == Some(&m.name), Act::WallOn(Place::On(m.name.clone())))));
         if !l.dry {
             l.ui.segments(rect(r.x, r.y, r.w, 34.0), &items);
         }
     }
     // With several screens that differ, none is the one of all.
     let now = match &place {
+        _ if st.across() != st.cfg.look.wide && st.displays.len() > 1 => None,
         Some(n) => Some(st.cfg.look.scene_on(n)),
         None => {
             let mut all = st.displays.iter().map(|m| st.cfg.look.scene_on(&m.name));
@@ -583,22 +523,25 @@ fn scenes(l: &mut List) {
             all.all(|s| s == first).then_some(first)
         }
     };
-    const COLS: usize = 5;
-    let tile = (l.a.w - 10.0 * (COLS - 1) as f32) / COLS as f32 * 9.0 / 16.0;
-    for row in Scene::ALL.chunks(COLS) {
-        let line = l.a.cut_top(tile + TITLE + 8.0);
+    let across = st.across();
+    let cols = if across { 2 } else { 5 };
+    let tile = (l.a.w - 2.0 * ROW_PAD - 10.0 * (cols - 1) as f32) / cols as f32 * super::walls::ratio(st);
+    for row in super::walls::choices(st).chunks(cols) {
+        let line = l.a.cut_top(tile + TITLE + 8.0).inset(ROW_PAD, 0.0);
         if l.dry {
             continue;
         }
-        for (s, r) in row.iter().zip(line.columns(COLS, 10.0)) {
+        for (s, r) in row.iter().zip(line.columns(cols, 10.0)) {
             let (on, c) = (now == Some(*s), l.ui.c);
             let r = rect(r.x, r.y, r.w, r.h - 8.0);
             let shot = rect(r.x, r.y, r.w, tile);
-            match if *s == Scene::Off { st.wallpaper.clone() } else { Some(small(st, *s)) } {
+            match if *s == Scene::Off { st.wallpaper.clone() } else { Some(if across { wide_small(st, *s) } else { small(st, *s) }) } {
                 Some(b) => l.ui.p.image(&b, shot, 12.0, 1.0),
                 None => l.ui.p.fill(shot, 12.0, c.card),
             }
-            l.ui.p.stroke(shot, 12.0, if on { 2.0 } else { 1.0 }, if on { c.accent } else { c.line });
+            if on || !across {
+                l.ui.p.stroke(shot, 12.0, if on { 2.0 } else { 1.0 }, if on { c.accent } else { c.line });
+            }
             l.ui.center(scene_name(*s), rect(r.x, r.bottom() - TITLE + 3.0, r.w, 20.0), 12.5, if on { 600 } else { 400 }, if on { c.text } else { c.dim });
             l.ui.spot(r, scene_name(*s), 12.0, Act::TryWall(*s)).role = Role::Radio(on);
         }
@@ -608,14 +551,25 @@ fn scenes(l: &mut List) {
 }
 
 pub fn small(st: &State, s: Scene) -> Rc<Bitmap> {
+    pictures(st, &mut st.scenes.borrow_mut(), Scene::ALL, s, |s, c, f| crate::wall::picture(s, c, f, 568, 320, 6.0))
+}
+/// The same as it goes across all screens, with a gap where one ends.
+pub fn wide_small(st: &State, s: Scene) -> Rc<Bitmap> {
+    let now: Vec<_> = st.displays.iter().map(|m| (m.x, m.y, m.w, m.h)).collect();
+    let mut kept = st.wide_scenes.borrow_mut();
+    if kept.0 != now {
+        *kept = (now, None);
+    }
+    pictures(st, &mut kept.1, super::walls::choices(st), s, |s, c, f| crate::wall::panorama(s, c, f, &st.displays, 900))
+}
+fn pictures(st: &State, kept: &mut Scenes, of: &[Scene], s: Scene, make: impl Fn(Scene, crate::wall::Colors, &crate::wall::Facts) -> smooth_platform::image::Pixels) -> Rc<Bitmap> {
     let key = (crate::wall::Colors::of(&st.pal), minutes(st.now) / 60, smooth_core::i18n::language_code(), st.facts().home);
-    let mut kept = st.scenes.borrow_mut();
     if kept.as_ref().is_none_or(|k| k.0 != key) {
         // A record that plays, whatever is on now.
         let facts = crate::wall::Facts { track: Some(crate::wall::sample()), ..st.facts() };
-        let all = Scene::ALL.iter().map(|s| crate::wall::picture(*s, key.0, &facts, 568, 320, 6.0)).map(|p| Bitmap::new(p.w, p.h, p.bgra)).collect();
+        let all = of.iter().map(|s| make(*s, key.0, &facts)).map(|p| Bitmap::new(p.w, p.h, p.bgra)).collect();
         *kept = Some((key, all));
     }
-    let n = Scene::ALL.iter().position(|x| *x == s).unwrap_or(0);
+    let n = of.iter().position(|x| *x == s).unwrap_or(0);
     kept.as_ref().map(|k| k.1[n].clone()).unwrap_or_else(|| Bitmap::new(1, 1, vec![0; 4]))
 }

@@ -38,6 +38,10 @@ impl Track {
             p
         }
     }
+    /// Where it is after a jump of so many seconds, never outside the track.
+    pub fn after(&self, seconds: f64) -> f64 {
+        (self.now() + seconds).clamp(0.0, self.duration.max(0.0))
+    }
 }
 impl PartialEq for Track {
     fn eq(&self, o: &Self) -> bool {
@@ -327,4 +331,27 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
         }
     });
     tx
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn jumps_stay_inside_the_track() {
+        let at = |position| Track {
+            app: String::new(),
+            title: String::new(),
+            artist: String::new(),
+            cover: None,
+            playing: false,
+            position,
+            duration: 60.0,
+            at: Instant::now(),
+            can_next: false,
+            can_prev: false,
+            can_seek: true,
+            sources: 1,
+        };
+        assert_eq!([at(30.0).after(-10.0), at(30.0).after(10.0), at(4.0).after(-10.0), at(55.0).after(10.0)], [20.0, 40.0, 0.0, 60.0]);
+    }
 }

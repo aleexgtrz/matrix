@@ -67,9 +67,8 @@ pub fn draw(ui: &mut Ui, step: u8) {
                 (tr("Start with Windows"), tr("Be there right after signing in"), st.autostart, Act::Autostart(!st.autostart)),
             ];
             for (t, s, on, act) in rows {
-                let r = a.cut_top(60.0).inset(0.0, 4.0);
-                ui.card(r);
-                let pad = 16.0;
+                let pad = 12.0;
+                let r = a.cut_top(60.0).inset(-pad, 4.0);
                 let q = r.inset(pad, 0.0);
                 ui.text(t, rect(q.x, q.y + 7.0, q.w - 60.0, 20.0), 13.5, 600, c.text);
                 ui.text(s, rect(q.x, q.y + 27.0, q.w - 60.0, 18.0), 12.0, 400, c.dim);

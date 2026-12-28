@@ -56,7 +56,7 @@ impl App {
                 if self.is_open(&w, at.monitor) && !self.soft {
                     self.close(true)
                 } else {
-                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps))).then_some(at.from);
+                    let from = (self.st.cfg.bar.panels_float() && panel_owner(&w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps))).then_some(at.from);
                     self.open(w, Some(at.monitor), from)
                 }
             }
@@ -149,6 +149,13 @@ impl App {
                 }
                 let _ = self.to.media.send(c);
             }
+            Act::Skip(s) => {
+                if let Some(t) = &mut self.st.track {
+                    (t.position, t.at) = (t.after(s as f64), Instant::now());
+                    let _ = self.to.media.send(media::Cmd::Seek(t.position));
+                    self.dirty |= topic::MEDIA;
+                }
+            }
             Act::Timer(s) => self.timer(s, false),
             Act::Focus => self.timer(self.st.cfg.home.focus_minutes * 60, true),
             Act::TimerPause => {
@@ -174,7 +181,6 @@ impl App {
             }
             Act::Paste(id) => self.paste(id),
             Act::StashCopy(id) => self.copy_item(id),
-            Act::Sort(s) => self.sort_clips(s),
             Act::Edit(p) => self.draw_on(p),
             Act::StashPin(id) => {
                 if let Some(i) = self.st.stash.items.iter_mut().find(|i| i.id == id) {
@@ -238,10 +244,6 @@ impl App {
 
             Act::Day(d) => {
                 self.st.day = d;
-                self.dirty |= topic::VIEW;
-            }
-            Act::Month => {
-                self.st.month ^= true;
                 self.dirty |= topic::VIEW;
             }
             Act::EventDelete(i) => {
@@ -341,8 +343,8 @@ impl App {
             }
             Act::TrayMenu(i) => self.tray_icon(i, at, tray::Click::Right),
 
-            Act::WallOn(screen) => {
-                self.st.wall_on = screen;
+            Act::WallOn(place) => {
+                self.st.wall_on = Some(place);
                 self.dirty |= topic::VIEW;
             }
             Act::TryWall(s) => self.try_wall(s, at.monitor),
@@ -353,7 +355,11 @@ impl App {
             Act::KeepWall => {
                 if let Some(s) = self.st.trial {
                     let place = self.st.wall_place().map(str::to_string);
-                    self.set(|c| c.look.set_scene(place.as_deref(), s));
+                    let wide = self.st.across();
+                    self.set(|c| {
+                        c.look.set_scene(place.as_deref(), s);
+                        c.look.wide = wide;
+                    });
                 }
                 self.close(true);
             }
@@ -396,20 +402,6 @@ impl App {
                 }
                 self.st.autostart = crate::install::autostart();
                 self.dirty |= topic::VIEW;
-            }
-            Act::Claude(to) => {
-                let done = if to == Claude::Code { crate::install::claude_setup() } else { crate::install::claude_undo() };
-                match &done {
-                    Ok(()) if to == Claude::Code => self.say("Claude Code", tr("Connected. The limits appear after its next answer.")),
-                    Ok(()) => {}
-                    Err(e) => self.say(tr("That did not work"), e),
-                }
-                if done.is_ok() || to == Claude::Off {
-                    self.set(|c| c.ai.claude = to != Claude::Off);
-                }
-                self.after(Tick::Limits, 0);
-                self.st.claude_ready = crate::install::claude_ready();
-                self.dirty |= topic::VIEW | topic::LIMITS;
             }
             Act::LookForUpdate => self.look_for_update(),
             Act::Update => {
@@ -492,7 +484,7 @@ impl App {
         self.st.timer = Some(Timer { total: secs, ends: Instant::now() + Duration::from_secs(secs.max(1) as u64), paused: None, focus });
         self.cancel(Tick::Second);
         self.dirty |= topic::TIMER;
-        if self.panel() == Some(&What::Start) {
+        if matches!(self.panel(), Some(What::Start | What::Find)) {
             self.close(true);
         }
     }
@@ -601,23 +593,6 @@ impl App {
                             c.feeds.calendars.push(url)
                         }
                     });
-                }
-            }
-            Field::Limits => {
-                // Explorer copies paths in quotes.
-                let from = text.trim().trim_matches('"').to_string();
-                if from.starts_with("http://") {
-                    self.say(tr("Only addresses that start with https:// work"), "");
-                } else if from.starts_with("https://") || std::path::Path::new(&from).is_file() {
-                    clear(self);
-                    self.set_field(None);
-                    self.set(|c| {
-                        if !c.ai.sources.contains(&from) {
-                            c.ai.sources.push(from)
-                        }
-                    });
-                } else if !from.is_empty() {
-                    self.say(tr("There is no such file"), &from);
                 }
             }
             Field::Name | Field::Font | Field::Github => self.set_field(None),

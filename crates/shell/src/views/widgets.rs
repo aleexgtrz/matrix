@@ -2,10 +2,9 @@
 use super::bar::*;
 use crate::state::*;
 use crate::ui::*;
-use smooth_core::config::{Count, Island, Seat};
-use smooth_core::date::{countdown, Date, DAY};
-use smooth_core::i18n::{capital, plural, span, tr, weekday, weekday_short};
-use smooth_core::usage::{seats, Plan, Window};
+use smooth_core::config::Island;
+use smooth_core::date::{countdown, Date};
+use smooth_core::i18n::{capital, span, tr, weekday, weekday_short};
 use smooth_core::{rect, Rect};
 use smooth_platform::media::{Button, Cmd, Player};
 use smooth_platform::wins::Win;
@@ -13,6 +12,7 @@ use smooth_platform::wins::Win;
 const PAD: f32 = 18.0;
 const TOP: usize = 6;
 const TRANSPORT: f32 = 44.0;
+const FOCUS_LINE: f32 = 26.0;
 /// One window among those of an app.
 pub const PREVIEW: (f32, f32) = (230.0, 170.0);
 
@@ -28,10 +28,10 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
         }
         What::Widget(i) => match i {
             Island::Music => (420.0, if st.track.as_ref().is_some_and(|t| t.duration > 0.0) { 188.0 } else { 154.0 }),
+            Island::Timer => (320.0, PAD * 2.0 + 30.0 + st.timer.as_ref().map_or(38.0 * 3.0 + 20.0, |t| 150.0 + if t.focus { FOCUS_LINE } else { 0.0 } + 14.0 + 38.0)),
             Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
-            Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
             Island::Github => (400.0, 260.0),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Apps => {
@@ -72,6 +72,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
             Some(t) => player(ui, a, t),
             None => ui.empty(a, g::VOLUME[2], tr("Nothing here yet"), ""),
         },
+        Island::Timer => timer(ui, a),
         Island::Memory => {
             let s = &st.stats;
             let v = if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 };
@@ -83,8 +84,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
             title(ui, &mut a, tr("Processor"), "");
             let mut r = a.cut_top(80.0);
             a.cut_top(12.0);
-            ui.card(r);
-            r = r.inset(14.0, 12.0);
+            r = r.inset(0.0, 8.0);
             ui.text(&percent(st.stats.cpu), r.cut_left(86.0), 26.0, 600, c.text);
             let mut h: Vec<f32> = st.cpu.iter().copied().collect();
             while h.len() < 60 {
@@ -97,7 +97,6 @@ pub fn draw(ui: &mut Ui, w: &What) {
             title(ui, &mut a, tr("Network"), if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name });
             let r = a.cut_top(138.0);
             a.cut_top(12.0);
-            ui.card(r);
             let peak = st.traffic.iter().flat_map(|t| [t.0, t.1]).fold(64.0 * 1024.0, f32::max);
             for (k, col) in [(0, c.text), (1, c.accent)] {
                 let mut h: Vec<f32> = st.traffic.iter().map(|t| if k == 0 { t.0 } else { t.1 } / peak).collect();
@@ -105,17 +104,16 @@ pub fn draw(ui: &mut Ui, w: &What) {
                     h.insert(0, 0.0);
                 }
                 if k == 0 {
-                    ui.p.columns(r.inset(12.0, 16.0), 6.0, &h, c.text.alpha(0.85), c.accent, c.track.alpha(0.07));
+                    ui.p.columns(r.inset(0.0, 16.0), 6.0, &h, c.text.alpha(0.85), c.accent, c.track.alpha(0.07));
                 } else {
-                    ui.p.trail(r.inset(12.0, 16.0), 6.0, &h, col);
+                    ui.p.trail(r.inset(0.0, 16.0), 6.0, &h, col);
                 }
             }
-            ui.right(&speed(peak as f64), rect(r.x, r.y + 5.0, r.w - 10.0, 14.0), 10.5, 400, c.faint);
+            ui.right(&speed(peak as f64), rect(r.x, r.y, r.w, 14.0), 10.5, 400, c.faint);
             for (r, (l, v, col)) in a.columns(2, 10.0).into_iter().zip([(tr("Download"), st.stats.down, c.text), (tr("Upload"), st.stats.up, c.accent)]) {
-                ui.card(r);
-                ui.p.circle(r.x + 17.0, r.y + 21.0, 4.0, col);
-                ui.text(l, rect(r.x + 28.0, r.y + 11.0, r.w - 34.0, 18.0), 12.0, 400, c.dim);
-                ui.text(&speed(v), rect(r.x + 14.0, r.y + 31.0, r.w - 20.0, 22.0), 15.0, 600, c.text);
+                ui.p.circle(r.x + 5.0, r.y + 21.0, 4.0, col);
+                ui.text(l, rect(r.x + 16.0, r.y + 11.0, r.w - 16.0, 18.0), 12.0, 400, c.dim);
+                ui.text(&speed(v), rect(r.x, r.y + 31.0, r.w, 22.0), 15.0, 600, c.text);
             }
         }
         Island::Disk => {
@@ -123,8 +121,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
             a.cut_top(4.0);
             for d in &st.stats.disks {
                 let r = a.cut_top(72.0).inset(0.0, 4.0);
-                ui.card(r);
-                let mut q = r.inset(14.0, 11.0);
+                let mut q = r.inset(0.0, 11.0);
                 let name = if d.label.is_empty() { format!("{} {}:", tr("Disk"), d.letter) } else { format!("{} ({}:)", d.label, d.letter) };
                 let mut t = q.cut_top(20.0);
                 let state = format!("{} · {}", tr("{} active").replace("{}", &percent(d.busy)), tr("{} free").replace("{}", &bytes(d.free)));
@@ -134,12 +131,11 @@ pub fn draw(ui: &mut Ui, w: &What) {
                 let b = rect(q.x, q.bottom() - 10.0, q.w, 7.0);
                 let v = 1.0 - d.free as f32 / d.total.max(1) as f32;
                 ui.p.meter(b, v, load_color(&c, v), c.track);
-                ui.spot(r, &name, 16.0, Act::Url(format!("{}:\\", d.letter)));
+                ui.spot(r.inset(-10.0, 0.0), &name, 12.0, Act::Url(format!("{}:\\", d.letter)));
             }
             a.cut_top(6.0);
             ui.button(a.cut_top(34.0), None, tr("Free up space"), Kind::Normal, Act::Url("ms-settings:storagesense".into()));
         }
-        Island::Ai => limits(ui, a),
         Island::Github => github(ui, a),
         Island::ScreenTime => screen(ui, a),
         Island::Apps => {
@@ -160,6 +156,37 @@ pub fn draw(ui: &mut Ui, w: &What) {
         }
         _ => {}
     }
+}
+
+fn timer(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let focus = st.timer.as_ref().is_some_and(|t| t.focus);
+    title(ui, &mut a, if focus { tr("Focus") } else { tr("Timer") }, "");
+    if let Some(t) = &st.timer {
+        let left = t.left().as_secs_f32();
+        let ring = a.cut_top(150.0);
+        ui.p.ring(ring.cx(), ring.cy(), 68.0, 5.0, left / t.total.max(1) as f32, c.accent, c.track);
+        ui.center(&countdown(left.ceil() as i64), ring, 30.0, 600, c.text);
+        if t.paused.is_some() {
+            ui.center(tr("Paused"), rect(ring.x, ring.cy() + 20.0, ring.w, 18.0), 12.0, 400, c.dim);
+        }
+        if focus {
+            ui.center(tr("Focus: alerts are quiet"), a.cut_top(FOCUS_LINE), 12.0, 400, c.dim);
+        }
+        a.cut_top(14.0);
+        let [go, end] = a.cut_top(38.0).columns(2, 8.0)[..] else { return };
+        let (gl, l) = if t.paused.is_some() { (g::PLAY, tr("Resume")) } else { (g::PAUSE, tr("Pause")) };
+        ui.button(go, Some(gl), l, Kind::Primary, Act::TimerPause);
+        ui.button(end, None, tr("End"), Kind::Normal, Act::TimerStop);
+        return;
+    }
+    for (r, n) in a.cut_top(38.0).columns(4, 8.0).into_iter().zip([5, 10, 15, 30]) {
+        ui.button(r, None, &format!("{n} {}", tr("min")), Kind::Normal, Act::Timer(n * 60)).label = format!("{} {n} {}", tr("Timer"), tr("min"));
+    }
+    a.cut_top(10.0);
+    ui.field(a.cut_top(38.0), Field::Timer, tr("Timer: 1h 30…"), Some(g::TIMER), 13.0);
+    a.cut_top(10.0);
+    ui.button(a.cut_top(38.0), Some(g::FOCUS), &format!("{} {}", tr("Focus"), st.cfg.home.focus_minutes), Kind::Primary, Act::Focus);
 }
 
 /// What the island of the music turns into: the same things, larger, straight on the glass.
@@ -215,10 +242,20 @@ fn player(ui: &mut Ui, mut a: Rect, t: &smooth_platform::media::Track) {
     let keys = a.cut_bottom(42.0);
     let at = |x: f32, side: f32| rect(keys.cx() + x - side / 2.0, keys.cy() - side / 2.0, side, side);
     let (glyph, label) = if t.playing { (g::PAUSE, tr("Pause")) } else { (g::PLAY, tr("Play")) };
+    let skips = t.can_seek && t.duration > 0.0;
+    let side = if skips { 126.0 } else { 78.0 };
+    if skips {
+        for (x, label, by) in [(-65.0, tr("Back 10 seconds"), -10), (65.0, tr("Forward 10 seconds"), 10)] {
+            let r = at(x, 40.0);
+            ui.p.turn(r.cx(), r.cy() + 1.0, 11.5, 1.7, by > 0, c.text);
+            ui.center("10", r.offset(0.0, 1.0), 10.0, 600, c.text);
+            ui.spot(r, label, r.h / 2.0, Act::Skip(by)).tip = Some(label.into());
+        }
+    }
     for (r, size, glyph, label, cmd, on) in [
-        (at(-78.0, 40.0), 21.0, g::PREV, tr("Previous"), Cmd::Prev, t.can_prev),
+        (at(-side, 40.0), 21.0, g::PREV, tr("Previous"), Cmd::Prev, t.can_prev),
         (at(0.0, 42.0), 28.0, glyph, label, Cmd::Toggle, true),
-        (at(78.0, 40.0), 21.0, g::NEXT, tr("Next"), Cmd::Next, t.can_next),
+        (at(side, 40.0), 21.0, g::NEXT, tr("Next"), Cmd::Next, t.can_next),
     ] {
         ui.p.icon(glyph, r, size, if on { c.text } else { c.track });
         if on {
@@ -234,8 +271,7 @@ fn big(ui: &mut Ui, a: &mut Rect, v: f32, what: &str) {
     let c = ui.c;
     let r = a.cut_top(80.0);
     a.cut_top(12.0);
-    ui.card(r);
-    let mut q = r.inset(16.0, 0.0);
+    let mut q = r;
     let ring = q.cut_left(56.0);
     dial(ui.p, &c, ring.cx(), ring.cy(), 26.0, 3.6, v, v);
     dial(ui.p, &c, ring.cx(), ring.cy(), 20.0, 3.6, v, v);
@@ -318,110 +354,6 @@ fn sky_name(s: smooth_core::feeds::Sky) -> &'static str {
     }
 }
 
-/// What a limit is on, in words.
-pub fn window_name(w: &Window) -> String {
-    match w.length / DAY {
-        _ if !w.label.is_empty() => &w.label,
-        _ if w.length == 0 => tr("Limit"),
-        0 | 1 => tr("Session"),
-        2..=10 => tr("Week"),
-        _ => tr("Month"),
-    }
-    .to_string()
-}
-/// The accounts of the panel.
-fn plans(st: &State) -> impl Iterator<Item = &Plan> {
-    st.accounts.iter().zip(seats(&st.cfg.ai, &st.accounts)).filter(|x| x.1 != Seat::Hidden).map(|x| x.0)
-}
-const HEAD: f32 = 30.0;
-const LIMIT: f32 = 44.0;
-const LINE: f32 = 20.0;
-/// The worst that is about to happen to an account.
-fn trouble(p: &Plan, now: i64) -> Option<String> {
-    let soon = p.windows.iter().filter(|w| w.used < 99.5).filter_map(|w| Some((w.runs_out(now)?, w)));
-    soon.min_by_key(|s| s.0).map(|(s, w)| format!("{}: {}", window_name(w), tr("at this pace runs out in {}").replace("{}", &span(s))))
-}
-fn plan_height(p: &Plan, now: i64) -> f32 {
-    let lines = trouble(p, now).is_some() as u8 + (p.spare > 0) as u8;
-    26.0 + HEAD + p.windows.len() as f32 * LIMIT + lines as f32 * LINE + 10.0
-}
-fn plans_height(st: &State) -> f32 {
-    plans(st).map(|p| plan_height(p, utc(st))).sum()
-}
-
-fn limits(ui: &mut Ui, mut a: Rect) {
-    let st = ui.st;
-    let gear = rect(a.right() - 26.0, a.y - 3.0, 30.0, 30.0);
-    let what = if st.cfg.ai.count == Count::Left { tr("what is left") } else { tr("what is used") };
-    let w = if st.cfg.bar.order.contains(&Island::Ai) { 24.0 } else { 0.0 } + ui.p.measure(&tr("AI limits").to_uppercase(), 13.5, 600) + 9.0;
-    ui.text(what, rect(a.x + w, a.y + 1.0, a.w - w - 30.0, 24.0), 12.5, 400, ui.c.faint);
-    title(ui, &mut a, tr("AI limits"), "");
-    ui.icon_button(gear, g::SETTINGS, tr("Matrix settings"), Act::Open(What::Settings(Page::Ai)));
-    a.cut_top(4.0);
-    if plans(st).next().is_none() {
-        let foot = a.cut_bottom(36.0);
-        ui.empty(a, g::BOLT, tr("No numbers yet"), tr("Choose where they should come from"));
-        ui.button(foot, Some(g::SETTINGS), tr("Choose sources"), Kind::Normal, Act::Open(What::Settings(Page::Ai)));
-        return;
-    }
-    ui.out.body = Some((a, plans_height(st)));
-}
-fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
-    let (st, c, now) = (ui.st, ui.c, utc(ui.st));
-    ui.card(r);
-    let mut q = r.inset(15.0, 13.0);
-    let mut h = q.cut_top(HEAD).inset(0.0, 1.0);
-    h.h = 22.0;
-    // The program of that service lends its icon, if it is here.
-    let app = st.apps.iter().find(|a| a.name.eq_ignore_ascii_case(&p.maker)).or_else(|| st.apps.iter().find(|a| a.name.starts_with(&p.maker)));
-    let icon = h.cut_left(22.0);
-    match app {
-        Some(a) => ui.picture(&IconRef::App(a.id.clone()), icon),
-        None => letter(ui.p, &c, &p.maker, icon),
-    }
-    h.cut_left(9.0);
-    if now - p.seen > 1800 {
-        let old = tr("Last seen {} ago").replace("{}", &span(now - p.seen));
-        let w = ui.p.measure(&old, 11.5, 400) + 4.0;
-        ui.right(&old, h.cut_right(w), 11.5, 400, c.faint);
-    }
-    let w = ui.p.measure(&p.name, 14.0, 600).min(h.w) + 7.0;
-    ui.text(&p.name, h.cut_left(w), 14.0, 600, c.text);
-    if p.name != p.maker {
-        ui.text(&p.maker, h, 12.0, 400, c.faint);
-    }
-    for w in &p.windows {
-        let mut l = q.cut_top(LIMIT);
-        let w = w.current(now);
-        let v = w.used / 100.0;
-        let shown = st.cfg.ai.shown(v);
-        let mut t = l.cut_top(20.0);
-        ui.right(&percent(shown), t.cut_right(42.0), 13.0, 600, if v > 0.8 { load_color(&c, v) } else { c.text });
-        let left = w.resets_at - now;
-        let when = match left {
-            _ if w.resets_at == 0 => String::new(),
-            1.. => tr("resets in {}").replace("{}", &span(left)),
-            _ => tr("just reset").into(),
-        };
-        let long = ui.p.measure(&when, 12.0, 400) + 6.0;
-        ui.right(&when, t.cut_right(long), 12.0, 400, c.faint);
-        ui.text(&window_name(&w), t, 13.0, 400, c.dim);
-        let bar = rect(l.x, l.y + 5.0, l.w, 7.0);
-        ui.p.meter(bar, shown, load_color(&c, v), load_track(&c, v));
-        // Where an even pace would be by now.
-        if let Some(g) = w.gone(now) {
-            let x = bar.x + bar.w * st.cfg.ai.shown(g);
-            ui.p.fill(rect(x.clamp(bar.x + 1.0, bar.right() - 3.0), bar.y - 2.0, 2.0, 11.0), 1.0, c.accent);
-        }
-    }
-    if let Some(t) = trouble(p, now) {
-        ui.text(&t, q.cut_top(LINE), 12.0, 400, c.warn);
-    }
-    if p.spare > 0 {
-        ui.text(&plural(p.spare as u64, "reset left to use", "resets left to use"), q.cut_top(LINE), 12.0, 400, c.dim);
-    }
-}
-
 fn github(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let user = &st.cfg.feeds.github;
@@ -435,9 +367,8 @@ fn github(ui: &mut Ui, mut a: Rect) {
     let sum = |n: i64| st.github.iter().filter(|d| d.0 > today.add(-n) && d.0 <= today).map(|d| d.2 as u64).sum::<u64>();
     let row = a.cut_top(56.0).columns(3, 8.0);
     for (r, (l, v)) in row.into_iter().zip([(tr("Today"), sum(1)), (tr("Week"), sum(7)), (tr("Streak"), streak(st, today))]) {
-        ui.card(r);
-        ui.text(&v.to_string(), rect(r.x + 13.0, r.y + 7.0, r.w - 20.0, 24.0), 18.0, 600, c.text);
-        ui.text(l, rect(r.x + 13.0, r.y + 31.0, r.w - 20.0, 16.0), 11.5, 400, c.dim);
+        ui.text(&v.to_string(), rect(r.x, r.y + 7.0, r.w, 24.0), 18.0, 600, c.text);
+        ui.text(l, rect(r.x, r.y + 31.0, r.w, 16.0), 11.5, 400, c.dim);
     }
     a.cut_top(12.0);
     let weeks = 24;
@@ -582,18 +513,6 @@ fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool, player: Option<&Player>)
             }
         }
         ui.picture(&IconRef::App(id.clone()), shot.center(40.0, 40.0));
-    }
-}
-
-pub fn body(ui: &mut Ui, w: &What) {
-    let st = ui.st;
-    let mut a = ui.p.area();
-    if *w == What::Widget(Island::Ai) {
-        let all: Vec<_> = plans(st).cloned().collect();
-        for p in &all {
-            let r = a.cut_top(plan_height(p, utc(st)));
-            plan(ui, rect(r.x, r.y, r.w, r.h - 10.0), p);
-        }
     }
 }
 

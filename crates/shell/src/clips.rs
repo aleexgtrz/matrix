@@ -15,7 +15,7 @@ use smooth_core::config::Island;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::rect;
-use smooth_core::stash::{is_shot, Picture, Sort, StashKind};
+use smooth_core::stash::{is_shot, Picture, StashKind};
 use smooth_platform::image::Pixels;
 use smooth_platform::{apps, clipboard, keys, util, wins};
 use std::rc::Rc;
@@ -140,7 +140,7 @@ impl App {
     pub fn list_clips(&mut self) {
         let st = &mut self.st;
         let on = st.clips.get(st.selected).copied();
-        st.clips = st.stash.find(st.draft(Field::Clips), st.sort);
+        st.clips = st.stash.find(st.draft(Field::Clips));
         let at = on.and_then(|o| st.clips.iter().position(|c| *c == o));
         st.selected = at.unwrap_or(st.selected.min(st.clips.len().saturating_sub(1)));
         self.dirty |= topic::LISTS;
@@ -148,12 +148,8 @@ impl App {
     pub fn open_clips(&mut self) {
         self.st.drafts.insert(Field::Clips, TextBox::default());
         self.st.now = util::local_now();
-        self.sort_clips(Sort::All);
-        self.set_field(Some(Field::Clips));
-    }
-    pub fn sort_clips(&mut self, s: Sort) {
-        self.st.sort = s;
         self.first_clip();
+        self.set_field(Some(Field::Clips));
     }
     /// Another list: begin at its top.
     pub fn first_clip(&mut self) {
@@ -181,26 +177,15 @@ impl App {
             return false;
         }
         let (n, at) = (self.st.clips.len(), self.st.selected);
-        let grid = self.st.sort == Sort::Pictures;
-        let row = if grid { clips::COLS } else { 1 };
         let last = n.saturating_sub(1);
         let on = self.st.clips.get(at).copied();
         let to = match k {
-            VK_UP if at >= row => at - row,
-            // The last row may be a short one.
-            VK_DOWN if at / row < last / row => (at + row).min(last),
-            VK_UP | VK_DOWN => at,
-            VK_LEFT if grid => at.saturating_sub(1),
-            VK_RIGHT if grid => (at + 1).min(last),
-            VK_PRIOR => at.saturating_sub(row * clips::PAGE),
-            VK_NEXT => (at + row * clips::PAGE).min(last),
+            VK_UP => at.saturating_sub(1),
+            VK_DOWN => (at + 1).min(last),
+            VK_PRIOR => at.saturating_sub(clips::PAGE),
+            VK_NEXT => (at + clips::PAGE).min(last),
             VK_HOME if ctrl => 0,
             VK_END if ctrl => last,
-            VK_TAB if ctrl => {
-                let i = Sort::ALL.iter().position(|s| *s == self.st.sort).unwrap_or(0);
-                self.sort_clips(Sort::ALL[(i + 1) % Sort::ALL.len()]);
-                return true;
-            }
             _ => {
                 let Some(id) = on else { return false };
                 let text = self.st.drafts.get(&Field::Clips);

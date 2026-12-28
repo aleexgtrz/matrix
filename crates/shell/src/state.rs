@@ -8,10 +8,9 @@ use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
 use smooth_core::ics::Event;
 use smooth_core::release::{Release, Version};
-use smooth_core::stash::{Sort, Stash};
+use smooth_core::stash::Stash;
 use smooth_core::store::{OwnEvent, ScreenTime, Todo};
 use smooth_core::tasks::Task;
-use smooth_core::usage::Plan;
 use smooth_platform as os;
 use smooth_platform::image::Pixels;
 use std::cell::RefCell;
@@ -26,6 +25,8 @@ pub enum What {
     Island(Island),
     Home,
     Start,
+    /// What was found for the words typed on the bar itself. Nothing to see before the first one.
+    Find,
     Code,
     /// What was copied, to choose from.
     Clips,
@@ -85,13 +86,23 @@ pub enum Page {
     Search,
     Alerts,
     Keys,
-    Ai,
     Feeds,
     Privacy,
     About,
 }
 impl Page {
-    pub const ALL: [Page; 12] = [Page::General, Page::Look, Page::Wall, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 11] = [Page::General, Page::Look, Page::Wall, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Feeds, Page::Privacy, Page::About];
+}
+
+/// Where the screens are: left, top, width and height.
+pub type Spots = Vec<(i32, i32, i32, i32)>;
+
+/// What wallpapers are chosen for: the same on each screen, one picture across all of them, or one screen.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Place {
+    Each,
+    Across,
+    On(String),
 }
 
 /// The colours, the hour and the language of the small pictures of the wallpapers, and those pictures.
@@ -100,7 +111,6 @@ pub type Scenes = Option<((crate::wall::Colors, i64, &'static str, Option<u8>), 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
     #[default]
-    Stash,
     Todo,
     Notes,
 }
@@ -115,8 +125,6 @@ pub enum Field {
     Town,
     Github,
     Calendar,
-    /// A file or address with limits.
-    Limits,
     Name,
     Font,
     Filter,
@@ -145,14 +153,6 @@ pub enum Session {
 
 /// A change to the settings.
 pub type Change = Rc<dyn Fn(&mut Config)>;
-
-/// Which programs of Claude tell its limits. Claude Code has to be connected; the app is read as well then.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Claude {
-    Off,
-    App,
-    Code,
-}
 
 impl Act {
     /// Opens the settings of Windows, which are not ours: such a button says so with a sign.
@@ -186,6 +186,8 @@ pub enum Act {
     ShowDesktop,
     CloseWindow(isize),
     Media(os::media::Cmd),
+    /// So many seconds on, or back, in what is playing.
+    Skip(i32),
     Timer(i64),
     Focus,
     TimerPause,
@@ -197,7 +199,6 @@ pub enum Act {
     StashPin(u64),
     StashDelete(u64),
     StashClear,
-    Sort(Sort),
     /// Draw on a picture.
     Edit(String),
     TodoDone(usize),
@@ -209,7 +210,6 @@ pub enum Act {
     NotesClear,
     CopyCode,
     Day(Date),
-    Month,
     EventDelete(usize),
     Field(Field),
     Submit(Field),
@@ -229,8 +229,8 @@ pub enum Act {
     Plan(u128),
     Tray(usize),
     TrayMenu(usize),
-    /// Which screen the wallpapers in the settings are chosen for; `None` for all.
-    WallOn(Option<String>),
+    /// Which screens the wallpapers in the settings are chosen for.
+    WallOn(Place),
     /// Show a wallpaper without choosing it yet, and then choose it.
     TryWall(smooth_core::config::Scene),
     WallPage(usize),
@@ -242,7 +242,6 @@ pub enum Act {
     Town(Town),
     Set(Change),
     Autostart(bool),
-    Claude(Claude),
     /// Ask for a new version now.
     LookForUpdate,
     Update,
@@ -422,41 +421,40 @@ pub struct State {
     pub todos: Vec<Todo>,
     pub stash: Stash,
     pub screen: ScreenTime,
-    pub accounts: Vec<Plan>,
-    pub found: crate::jobs::Found,
     pub github: Vec<(Date, u8, u32)>,
     pub update: Update,
     pub wallpaper: Option<Rc<Bitmap>>,
-    /// Every screen there is, and the one a wallpaper is chosen for.
+    /// Every screen there is, and those a wallpaper is chosen for, if that was said.
     pub displays: Vec<os::util::Monitor>,
-    pub wall_on: Option<String>,
+    pub wall_on: Option<Place>,
     /// The wallpaper that is being tried on there, and the page of the strip.
     pub trial: Option<smooth_core::config::Scene>,
     pub wall_page: usize,
     /// Small pictures of our own wallpapers, and what they were made for.
     pub scenes: RefCell<Scenes>,
+    /// The same across the screens as they are arranged.
+    pub wide_scenes: RefCell<(Spots, Scenes)>,
     pub recent: Vec<(String, String)>,
     pub timer: Option<Timer>,
 
     // The interface itself.
     pub tab: Tab,
     pub day: Date,
-    pub month: bool,
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
     pub results: Vec<Hit>,
     /// What the list of copied things shows, and which part of them.
     pub clips: Vec<u64>,
-    pub sort: Sort,
     /// Which of them, in search, in that list and in the switcher.
     pub selected: usize,
     pub screen_day: i64,
     pub wifi_ask: Option<String>,
     pub switch: Vec<isize>,
     pub monitor: isize,
+    /// The screen on whose bar somebody is typing.
+    pub finding: Option<isize>,
     /// The main one of the screens with a bar.
     pub main: isize,
-    pub claude_ready: bool,
     pub autostart: bool,
 }
 
@@ -514,8 +512,6 @@ impl State {
             todos: vec![],
             stash: Default::default(),
             screen: Default::default(),
-            accounts: vec![],
-            found: Default::default(),
             github: vec![],
             update: Update::default(),
             wallpaper: None,
@@ -524,23 +520,22 @@ impl State {
             trial: None,
             wall_page: 0,
             scenes: Default::default(),
+            wide_scenes: Default::default(),
             recent: vec![],
             timer: None,
-            tab: Tab::Stash,
+            tab: Tab::Todo,
             day: Date::of(now),
-            month: false,
             drafts: Default::default(),
             field: None,
             results: vec![],
             clips: vec![],
-            sort: Sort::All,
             selected: 0,
             screen_day: 0,
             wifi_ask: None,
             switch: vec![],
             monitor: 0,
+            finding: None,
             main: 0,
-            claude_ready: false,
             autostart: false,
         }
     }
@@ -557,7 +552,25 @@ impl State {
     }
     /// The screen wallpapers are chosen for, `None` for all. One that is gone is not chosen any more.
     pub fn wall_place(&self) -> Option<&str> {
-        self.wall_on.as_ref().and_then(|n| self.displays.iter().find(|m| m.name == *n)).map(|m| m.name.as_str())
+        let Some(Place::On(n)) = &self.wall_on else { return None };
+        self.displays.iter().find(|m| m.name == *n).map(|m| m.name.as_str())
+    }
+    /// Are they chosen for one picture across all screens? Until something else is said, whatever there is now.
+    pub fn across(&self) -> bool {
+        self.displays.len() > 1
+            && match &self.wall_on {
+                Some(Place::Across) => true,
+                Some(Place::Each) => false,
+                _ => self.wall_place().is_none() && self.cfg.look.wide,
+            }
+    }
+    /// Is there one picture across all screens, on trial or for good?
+    pub fn wide(&self) -> bool {
+        if self.trial.is_some() {
+            self.across()
+        } else {
+            self.cfg.look.wide
+        }
     }
     /// The wallpaper to be seen on a screen: the one being tried on, or the chosen one.
     pub fn scene_on(&self, screen: &str) -> smooth_core::config::Scene {
@@ -664,6 +677,9 @@ impl State {
     pub fn music_apart(&self) -> bool {
         self.cfg.bar.order.contains(&smooth_core::config::Island::Music)
     }
+    fn timer_apart(&self) -> bool {
+        self.cfg.bar.order.contains(&smooth_core::config::Island::Timer)
+    }
     pub fn pill(&self) -> Pill {
         self.passing().unwrap_or_else(|| self.resting())
     }
@@ -690,7 +706,7 @@ impl State {
         let track = self.track.as_ref().filter(|_| !self.music_apart());
         if self.code.as_ref().is_some_and(|c| c.until > now) {
             Pill::Code
-        } else if self.timer.is_some() {
+        } else if self.timer.is_some() && !self.timer_apart() {
             Pill::Timer
         } else if track.is_some_and(|t| t.playing) {
             Pill::Media
@@ -760,9 +776,13 @@ mod tests {
         let kept = st.cfg.clone();
         st.trial = Some(Scene::Rain);
         assert_eq!(["A", "B"].map(|n| st.scene_on(n)), [Scene::Rain; 2]);
-        st.wall_on = Some("B".into());
+        st.wall_on = Some(Place::Across);
+        assert!(st.wide() && ["A", "B"].map(|n| st.scene_on(n)) == [Scene::Rain; 2]);
+        st.wall_on = Some(Place::On("B".into()));
+        assert!(!st.wide());
         assert_eq!(["A", "B"].map(|n| st.scene_on(n)), [Scene::Clock, Scene::Rain]);
         st.trial = None;
+        assert!(!st.wide());
         assert!(st.scene_on("B") == Scene::Clock && st.cfg == kept);
     }
     #[test]

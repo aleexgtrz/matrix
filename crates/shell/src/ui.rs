@@ -81,7 +81,6 @@ pub mod g {
     pub const FOCUS: char = '\u{F272}';
     pub const TODO: char = '\u{E9D5}';
     pub const STASH: char = '\u{F0E3}';
-    pub const BOLT: char = '\u{E945}';
     pub const SCREEN: char = '\u{E7F4}';
     pub const PLACE: char = '\u{E707}';
     pub const CAST: char = '\u{EC15}';
@@ -233,9 +232,6 @@ impl<'a, 'p> Ui<'a, 'p> {
         self.p.text(s, rect(r.x, r.y, r.w, h.min(r.h) + 1.0), TextStyle { size, weight: 400, align: Align::Left, color, wrap: true });
         h
     }
-    pub fn card(&self, r: Rect) {
-        self.p.fill(r, 12.0, self.c.card);
-    }
     /// Make an area clickable.
     pub fn spot(&mut self, r: Rect, label: &str, glow: f32, act: Act) -> &mut Spot {
         self.out.spots.push(Spot {
@@ -295,14 +291,13 @@ impl<'a, 'p> Ui<'a, 'p> {
     pub fn slider(&mut self, r: Rect, value: f32, glyph: Option<char>, label: &str, slide: Slide) {
         let v = value.clamp(0.0, 1.0);
         let q = (r.h / 2.0).min(10.0);
-        self.p.fill(r, q, self.c.well);
         // The value runs from the end of the square with the icon to the right edge.
         let mut a = rect(r.x + r.h, r.y, r.w - r.h, r.h).inset(0.0, (r.h - 14.0) / 2.0);
         match glyph {
             Some(gl) => self.p.icon(gl, rect(r.x, r.y, r.h, r.h), (r.h * 0.44).min(17.0), self.c.text),
             None => a = rect(a.x - r.h * 0.6, a.y, a.w + r.h * 0.6, a.h),
         }
-        a.w -= 12.0;
+        a.w -= 4.0;
         self.p.meter(a, v, self.c.text, self.c.track);
         if v > 0.0 {
             self.p.fill(rect(a.x + (a.w - 4.0) * v, a.y - 3.0, 4.0, a.h + 6.0), 2.0, self.c.accent);

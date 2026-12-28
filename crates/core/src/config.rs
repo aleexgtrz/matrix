@@ -26,24 +26,8 @@ choice!(
     Hide { Never, Covered, Always }
 );
 choice!(
-    /// Which limit of an account stands for all of them.
-    Number { Fullest, Session, Week }
-);
-choice!(
-    /// What the numbers and rings of the AI limits stand for.
-    Count { Left, Used }
-);
-choice!(
-    /// How much of the AI limits the bar shows: only rings, one inside the other, or also words.
-    Detail { Rings, Numbers, Names }
-);
-choice!(
     /// Which news of the agents in T3 Code the pill tells: none, only when one cannot go on alone, or also when one is done.
     Agents { Off, Needed, All }
-);
-choice!(
-    /// Where an AI account is shown.
-    Seat { Bar, Panel, Hidden }
 );
 choice!(
     /// What the disk island tells: the space that is left, or how busy the drive is.
@@ -52,7 +36,7 @@ choice!(
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(
     /// What moves behind the icons of the desktop. `Off`: the wallpaper of Windows.
-    Scene { Off, Greeting, Clock, #[serde(alias = "alarm")] Dial, Record, Year, Waves, Rain, Earth, Moon, Mars, Sagrada, Fuji, Cyberpunk, Turtle, Window, Contours }
+    Scene { Off, Greeting, Clock, #[serde(alias = "alarm")] Dial, Record, Year, Waves, Rain, Earth, Moon, Mars, Sagrada, Fuji, Bridge, Cyberpunk, Turtle, Window, Contours }
 );
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
@@ -105,13 +89,16 @@ pub enum Island {
     Cpu,
     Disk,
     Network,
-    Ai,
     Github,
     ScreenTime,
     Tray,
     ShowDesktop,
     /// A field that opens the search, as on the taskbar of Windows.
     Search,
+    /// Without it on the bar, the pill says how long a timer still runs.
+    Timer,
+    /// What was copied.
+    Clipboard,
 }
 
 impl Island {
@@ -121,11 +108,12 @@ impl Island {
         Island::Apps,
         Island::Search,
         Island::Music,
+        Island::Timer,
+        Island::Clipboard,
         Island::Memory,
         Island::Cpu,
         Island::Disk,
         Island::Network,
-        Island::Ai,
         Island::Github,
         Island::ScreenTime,
         Island::Tray,
@@ -149,7 +137,6 @@ pub struct Config {
     pub alerts: Alerts,
     pub games: Games,
     pub feeds: Feeds,
-    pub ai: Ai,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -191,6 +178,8 @@ pub struct Look {
     pub scene: Scene,
     /// Screens with another one than that, by what Windows calls them.
     pub scenes: BTreeMap<String, Scene>,
+    /// One picture that goes across all the screens.
+    pub wide: bool,
 }
 
 /// The one colour of the interface, unless another is chosen.
@@ -200,6 +189,8 @@ pub const SIGNAL: &str = "#ff3d14";
 #[serde(default)]
 pub struct Bar {
     pub edge: Edge,
+    /// From one side of the screen to the other and right at its edge, not as islands that float.
+    pub full: bool,
     pub order: Vec<Island>,
     pub all_screens: bool,
     /// Only with a bar on every screen.
@@ -234,6 +225,10 @@ impl Bar {
             self.order.insert(apps.unwrap_or(self.order.len()), i);
         }
     }
+    /// Do panels open beside the bar? Nothing can grow out of one that is in one piece.
+    pub fn panels_float(&self) -> bool {
+        self.floating_panels || self.full
+    }
     pub fn toggle_tray_pin(&mut self, key: &str) {
         if self.tray_pins.iter().any(|k| k == key) {
             self.tray_pins.retain(|k| k != key);
@@ -256,8 +251,6 @@ impl Bar {
 #[serde(default)]
 pub struct Home {
     pub media: bool,
-    pub timer: bool,
-    pub stash: bool,
     pub todo: bool,
     pub notifications: bool,
     pub calendar: bool,
@@ -309,24 +302,6 @@ pub struct Feeds {
     pub clipboard: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Ai {
-    /// Read what T3 Code knows.
-    pub t3: bool,
-    /// Read what the Claude app and Claude Code tell.
-    pub claude: bool,
-    pub codex: bool,
-    /// Files and https addresses with numbers of one's own.
-    pub sources: Vec<String>,
-    pub number: Number,
-    pub count: Count,
-    pub detail: Detail,
-    pub warn: bool,
-    /// By account. For the others see `usage::seats`.
-    pub accounts: BTreeMap<String, Seat>,
-}
-
 impl Default for General {
     fn default() -> Self {
         Self {
@@ -349,8 +324,9 @@ impl Look {
     pub fn scene_on(&self, screen: &str) -> Scene {
         self.scenes.get(screen).copied().unwrap_or(self.scene)
     }
-    /// For one screen, or for all of them.
+    /// For one screen, or the same on each of them.
     pub fn set_scene(&mut self, screen: Option<&str>, s: Scene) {
+        self.wide = false;
         match screen {
             Some(n) if s == self.scene => drop(self.scenes.remove(n)),
             Some(n) => drop(self.scenes.insert(n.into(), s)),
@@ -371,6 +347,7 @@ impl Default for Look {
             grey_icons: true,
             scene: Scene::Off,
             scenes: BTreeMap::new(),
+            wide: false,
             font: String::new(),
             style: MotionStyle::Springy,
             speed: MotionSpeed::Normal,
@@ -384,7 +361,8 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Cpu, Status, Pill, Music, Apps, Ai],
+            full: false,
+            order: vec![Disk, Memory, Cpu, Clipboard, Timer, Status, Pill, Music, Apps],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
@@ -405,7 +383,7 @@ impl Default for Bar {
 }
 impl Default for Home {
     fn default() -> Self {
-        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25 }
+        Self { media: true, todo: true, notifications: true, calendar: true, focus_minutes: 25 }
     }
 }
 impl Default for WeatherCfg {
@@ -434,20 +412,6 @@ impl Default for Feeds {
     }
 }
 
-impl Default for Ai {
-    fn default() -> Self {
-        Self { t3: true, claude: true, codex: true, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
-    }
-}
-impl Ai {
-    /// What to show for a limit of which this share, 0–1, is used.
-    pub fn shown(&self, used: f32) -> f32 {
-        match self.count {
-            Count::Left => 1.0 - used,
-            Count::Used => used,
-        }
-    }
-}
 impl Config {
     /// One bad value must not throw away the whole file, so each section is read on its own.
     pub fn parse(text: &str) -> Config {
@@ -481,8 +445,15 @@ impl Config {
             alerts: section(&t, "alerts"),
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
-            ai: section(&t, "ai"),
         };
+        // Both were parts of the home panel once. Whoever had them there finds them next to the clock.
+        for (was, i) in [("stash", Island::Clipboard), ("timer", Island::Timer)] {
+            let had = t.get("home").and_then(|h| h.get(was)).and_then(|v| v.as_bool()) == Some(true);
+            if had && !c.bar.order.contains(&i) {
+                let at = c.bar.order.iter().position(|x| *x == Island::Status).unwrap_or(c.bar.order.len());
+                c.bar.order.insert(at, i);
+            }
+        }
         c.repair();
         c
     }
@@ -545,11 +516,31 @@ mod tests {
     }
 
     #[test]
+    fn one_wallpaper_across_all_screens_ends_with_the_next_choice() {
+        let mut c = Config::default();
+        c.look.set_scene(None, Scene::Bridge);
+        c.look.wide = true;
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+        c.look.set_scene(Some("B"), Scene::Moon);
+        assert_eq!((c.look.wide, c.look.scene_on("A"), c.look.scene_on("B")), (false, Scene::Bridge, Scene::Moon));
+    }
+
+    #[test]
     fn the_alarm_clock_became_the_dial() {
         let c = Config::parse("[look]\nscene = \"alarm\"\n[look.scenes]\nA = \"alarm\"\nB = \"mars\"");
         assert_eq!(["A", "B", "C"].map(|s| c.look.scene_on(s)), [Scene::Dial, Scene::Mars, Scene::Dial]);
     }
 
+    #[test]
+    fn timer_and_clipboard_moved_from_the_panel_to_the_bar() {
+        let old = Config::parse("[bar]\norder = [\"pill\", \"apps\", \"status\"]\n[home]\ntimer = true\nstash = true");
+        assert_eq!(old.bar.order, [Island::Pill, Island::Apps, Island::Clipboard, Island::Timer, Island::Status]);
+        let mut new = old.clone();
+        new.bar.toggle(Island::Timer);
+        // Only once: what is taken off the bar stays off.
+        assert_eq!(Config::parse(&toml::to_string_pretty(&new).unwrap()), new);
+        assert!(!Config::parse("[bar]\norder = [\"apps\"]\n[home]\ntimer = false").bar.order.contains(&Island::Timer));
+    }
     #[test]
     fn the_search_goes_next_to_the_apps() {
         let mut c = Config::default();
@@ -622,11 +613,6 @@ mod tests {
             assert_eq!(c.bar.order.iter().filter(|i| **i == must).count(), 1);
         }
         assert_eq!(Config::parse("not toml ["), Config::default());
-    }
-    #[test]
-    fn limits_count_down_unless_told_otherwise() {
-        let ai = |s: &str| Config::parse(s).ai;
-        assert_eq!((ai("").shown(0.25), ai("[ai]\ncount = \"used\"\n").shown(0.25)), (0.75, 0.25));
     }
     #[test]
     fn a_broken_file_is_kept() {

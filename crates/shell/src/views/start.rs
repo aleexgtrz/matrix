@@ -28,16 +28,20 @@ fn listed(st: &State) -> &[smooth_platform::apps::App] {
         &[]
     }
 }
-fn searching(st: &State) -> bool {
+pub fn searching(st: &State) -> bool {
     !st.draft(Field::Search).trim().is_empty()
 }
 
+pub fn found(st: &State, ctx: Ctx) -> (f32, f32) {
+    let list = (st.results.len().min(ROWS) as f32 * ROW).max(CARD + 3.0 * LINE);
+    // Enough for any of them, so that it stays as it is while going through the list.
+    let list = st.results.iter().take(ROWS).map(|h| CARD + h.more.len() as f32 * LINE).fold(list, f32::max);
+    (800.0f32.min(ctx.w - 24.0), PAD + list + 12.0 + 20.0 + PAD)
+}
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     if searching(st) {
-        let list = (st.results.len().min(ROWS) as f32 * ROW).max(CARD + 3.0 * LINE);
-        // Enough for any of them, so that it stays as it is while going through the list.
-        let list = st.results.iter().take(ROWS).map(|h| CARD + h.more.len() as f32 * LINE).fold(list, f32::max);
-        return (800.0f32.min(ctx.w - 24.0), PAD + 48.0 + 12.0 + list + 12.0 + 20.0 + PAD);
+        let (w, h) = found(st, ctx);
+        return (w, h + 48.0 + 12.0);
     }
     let pins = pinned(st).len().div_ceil(COLS).clamp(1, 3) as f32;
     let recent = if st.cfg.search.recent { st.recent.len().min(6).div_ceil(2) as f32 } else { 0.0 };
@@ -45,6 +49,12 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let apps = if listed(st).is_empty() { 0.0 } else { 34.0 + 2.4 * TILE };
     let list = 30.0 + pins * TILE + if recent > 0.0 { 34.0 + recent * 48.0 } else { 0.0 } + apps;
     (640.0, (PAD + 48.0 + 12.0 + list + 10.0 + 40.0 + PAD).min(ctx.h - 24.0))
+}
+
+/// Only what was found: the words are on the bar.
+pub fn draw_found(ui: &mut Ui) {
+    let a = ui.p.area().inset(PAD, PAD);
+    results(ui, a);
 }
 
 pub fn draw(ui: &mut Ui) {
@@ -184,7 +194,6 @@ fn results(ui: &mut Ui, mut a: Rect) {
         }
     }
     let Some(h) = st.results.get(st.selected) else { return };
-    ui.card(side);
     side = side.inset(14.0, 16.0);
     let file = matches!(h.icon, IconRef::File(_));
     let pic = side.cut_top(if file { 76.0 } else { 62.0 });

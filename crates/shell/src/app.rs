@@ -11,14 +11,13 @@ use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, Theme};
+use smooth_core::config::{Agents, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Theme};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::release::{Memory, News, Version};
 use smooth_core::stash::StashKind;
 use smooth_core::store::{self, KeptTimer};
 use smooth_core::tray_menu::{self, Foreground, MenuFocus};
-use smooth_core::usage::{self, Turn};
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Speed, Style};
 use smooth_platform as os;
@@ -71,7 +70,6 @@ pub enum Tick {
     Weather,
     Calendars,
     Github,
-    Limits,
     Agents,
     /// Is there a new version?
     Update,
@@ -171,8 +169,6 @@ pub struct App {
     walls: HashMap<isize, Rc<Bitmap>>,
     /// The moving wallpaper.
     desk: crate::wall::Desk,
-    /// How full each limit was at the last look: account, limit, length.
-    used_up: HashMap<(String, String, i64), f32>,
     /// When T3 Code last wrote something.
     agents_at: Option<(u64, std::time::SystemTime)>,
     // The pointer and the keyboard.
@@ -269,7 +265,6 @@ impl App {
         st.stash = store::load(&file("stash.json"));
         st.screen = store::load(&file("screen.json"));
         st.battery = power::battery();
-        st.claude_ready = crate::install::claude_ready();
         st.autostart = crate::install::autostart();
         let to = Services {
             audio: audio::start(link.post(Msg::Sound)),
@@ -299,7 +294,6 @@ impl App {
             lister: wins::Lister::default(),
             walls: HashMap::new(),
             desk: Default::default(),
-            used_up: HashMap::new(),
             agents_at: None,
             hover: None,
             pointer: None,
@@ -362,7 +356,7 @@ impl App {
         a.wallpaper();
         a.power();
         let now = Instant::now();
-        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
+        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
         a.arrived();
@@ -459,6 +453,7 @@ impl App {
     }
 
     fn refresh(&mut self, dirty: u32) {
+        self.st.finding = self.shown.panel.as_ref().filter(|p| p.what == What::Find).map(|p| p.monitor);
         let mut failed = false;
         for s in &mut self.screens {
             failed |= s.refresh(&self.st, self.motion, &self.shown, dirty).is_err();
@@ -696,10 +691,6 @@ impl App {
                     jobs::github(&self.link, &self.st.cfg.feeds.github);
                     self.after(Tick::Github, 60 * 60_000);
                 }
-            }
-            Tick::Limits => {
-                jobs::limits(&self.link, &self.st.cfg.ai);
-                self.after(Tick::Limits, if self.st.cfg.bar.order.contains(&Island::Ai) { 60_000 } else { 600_000 });
             }
             Tick::Agents if self.st.cfg.alerts.agents != Agents::Off => {
                 let now = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::stamp(&r));
@@ -1144,17 +1135,6 @@ impl App {
                 st.github = v;
                 self.dirty |= topic::GITHUB;
             }
-            Msg::Limits(accounts, found) => {
-                if st.found.codex_since != found.codex_since {
-                    // A new account's lower usage is not a reset of the previous plan.
-                    self.used_up.retain(|(id, _, _), _| id != "codex");
-                }
-                if st.accounts != accounts || st.found != found {
-                    (st.accounts, st.found) = (accounts, found);
-                    self.dirty |= topic::LIMITS;
-                }
-                self.limits();
-            }
             Msg::Release(a) => self.newest(a),
             Msg::Fetched(v) => {
                 if st.update.busy() {
@@ -1242,6 +1222,7 @@ impl App {
             out: st.facts().out,
             track: st.track.clone().filter(|_| st.shows_record()),
             screens: st.displays.iter().map(|m| (m.clone(), st.scene_on(&m.name))).filter(|x| x.1 != smooth_core::config::Scene::Off).collect(),
+            wide: st.wide(),
             still: !st.look.animations || st.battery.is_some_and(|b| b.saver),
             hidden: !self.visible,
         });
@@ -1414,7 +1395,7 @@ impl App {
         self.later(Tick::Apps, ms);
     }
     fn refresh_search(&mut self) {
-        if self.panel() != Some(&What::Start) {
+        if !matches!(self.panel(), Some(What::Start | What::Find)) {
             return;
         }
         let q = self.st.draft(Field::Search).to_string();
@@ -1680,13 +1661,16 @@ impl App {
         });
         let island = match &what {
             What::Widget(i) => *i,
+            What::Clips => crate::overlay::clips_at(&self.st),
             What::Home | What::Weather | What::Quick(_) => Island::Status,
             What::Start | What::Windows(_) => Island::Apps,
+            What::Find => Island::Search,
             _ => Island::Pill,
         };
-        let from = from.or_else(|| {
+        // Its glass is only a part of it.
+        let from = from.filter(|_| what != What::Find).or_else(|| {
             let s = self.screen(monitor)?;
-            if !self.st.cfg.bar.floating_panels || crate::overlay::panel_owner(&what).is_none() {
+            if !self.st.cfg.bar.panels_float() || crate::overlay::panel_owner(&what).is_none() {
                 return s.island(island).or_else(|| s.island(Island::Apps));
             }
             // Keyboard shortcuts and deeper Quick settings pages use the same button as a click.
@@ -1750,12 +1734,12 @@ impl App {
         let watch = matches!(w, What::Quick(Quick::Sound));
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
         match w {
-            What::Start => {
+            What::Start | What::Find => {
                 self.st.drafts.insert(Field::Search, TextBox::default());
                 (self.st.results, self.st.selected) = (vec![], 0);
                 self.set_field(Some(Field::Search));
                 self.refresh_apps();
-                if self.st.cfg.search.recent {
+                if self.st.cfg.search.recent && *w == What::Start {
                     jobs::recent(&self.link);
                 }
             }
@@ -1779,7 +1763,6 @@ impl App {
                 }
             }
             What::Update if self.st.update.release.is_none() => self.look_for_update(),
-            What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
             What::Widget(Island::ScreenTime) => {
                 self.st.screen_day = 0;
                 self.screen_time();
@@ -1794,7 +1777,6 @@ impl App {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
                 self.st.autostart = crate::install::autostart();
-                self.st.claude_ready = crate::install::claude_ready();
             }
             _ => {}
         }
@@ -1816,7 +1798,7 @@ impl App {
         let place = self.st.displays.iter().find(|m| Some(m.name.as_str()) == self.st.wall_place()).map(|m| m.id);
         let on = place.filter(|m| self.screen(*m).is_some()).unwrap_or(monitor);
         if let Some(ctx) = self.screen(on).map(|s| s.ctx) {
-            self.st.wall_page = crate::views::walls::page_of(ctx, s);
+            self.st.wall_page = crate::views::walls::page_of(&self.st, ctx, s);
         }
         self.dirty |= topic::VIEW;
         if !first {
@@ -2059,35 +2041,6 @@ impl App {
             }
         }
     }
-    /// Say when a limit is nearly used up, and when it is back.
-    fn limits(&mut self) {
-        let now = util::now();
-        let seats = usage::seats(&self.st.cfg.ai, &self.st.accounts);
-        let mut news = vec![];
-        for (p, seat) in self.st.accounts.iter().zip(seats) {
-            for w in &p.windows {
-                let is = w.current(now);
-                let was = self.used_up.insert((p.id.clone(), w.label.clone(), w.length), is.used);
-                if let Some(t) = was.and_then(|was| usage::turn(was, is.used)).filter(|_| seat != Seat::Hidden) {
-                    news.push((p.name.clone(), t, is));
-                }
-            }
-        }
-        if self.st.cfg.ai.warn && !self.quiet() {
-            for (name, t, w) in news {
-                let what = crate::views::widgets::window_name(&w);
-                let limit = |used| crate::views::bar::limit(&self.st.cfg.ai, used);
-                match t {
-                    Turn::NearlyOut if w.resets_at > now => self.say(
-                        &format!("{name}: {}", tr("limit nearly used up")),
-                        &format!("{what}: {}, {}", limit(w.used), tr("resets in {}").replace("{}", &smooth_core::i18n::span(w.resets_at - now))),
-                    ),
-                    Turn::NearlyOut => self.say(&format!("{name}: {}", tr("limit nearly used up")), &format!("{what}: {}", limit(w.used))),
-                    Turn::Fresh => self.say(&format!("{name}: {}", tr("limit is back")), &what),
-                }
-            }
-        }
-    }
     /// Agents have moved on. What matters most is told, unless the user is looking at T3 Code anyway.
     fn agents(&mut self, now: Option<Vec<Agent>>) {
         let was = std::mem::replace(&mut self.st.agents, now);
@@ -2263,9 +2216,6 @@ impl App {
         if was.alerts.agents != now.alerts.agents {
             self.after(Tick::Agents, 0);
         }
-        if was.ai != now.ai {
-            self.after(Tick::Limits, 0);
-        }
         if now.general.updates && !was.general.updates {
             self.look_for_update();
         }
@@ -2281,6 +2231,9 @@ impl App {
         }
         if (was.bar.order != now.bar.order || was.bar.disk != now.bar.disk) && now.bar.order.contains(&Island::Disk) {
             self.later(Tick::Stats, 0);
+        }
+        if was.bar.full != now.bar.full {
+            self.reserve();
         }
         if was.bar.icons != now.bar.icons || was.bar.magnify != now.bar.magnify || was.bar.icon_size != now.bar.icon_size {
             self.after(Tick::Restyle, 0);

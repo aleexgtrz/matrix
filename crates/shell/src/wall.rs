@@ -431,7 +431,7 @@ impl Show {
             Scene::Earth => self.earth(f, t),
             Scene::Moon => self.luna(t),
             Scene::Mars => self.mars(t),
-            Scene::Cyberpunk | Scene::Turtle => places::draw(self.scene, &mut self.grid, &mut self.base, t),
+            Scene::Bridge | Scene::Cyberpunk | Scene::Turtle => places::draw(self.scene, &mut self.grid, &mut self.base, t),
             Scene::Window => self.window(f, t),
             Scene::Sagrada | Scene::Fuji => self.sight(t),
             Scene::Contours => self.contours(t),
@@ -1060,6 +1060,54 @@ pub fn picture(scene: Scene, colors: Colors, facts: &Facts, w: u32, h: u32, afte
     Pixels { w, h, bgra: px.iter().flat_map(|p| p.to_le_bytes()).collect() }
 }
 
+/// Several screens as one, the way Windows arranges them.
+struct Span {
+    x: i32,
+    y: i32,
+    pitch: usize,
+    w: usize,
+    h: usize,
+    /// What is left over at the edges, as on a single screen.
+    rest: (i32, i32),
+}
+impl Span {
+    fn of(all: &[Monitor]) -> Span {
+        let edge = |f: fn(&Monitor) -> i32| all.iter().map(f);
+        let (x, y) = (edge(|m| m.x).min().unwrap_or(0), edge(|m| m.y).min().unwrap_or(0));
+        let (w, h) = (edge(|m| m.x + m.w).max().unwrap_or(1) - x, edge(|m| m.y + m.h).max().unwrap_or(1) - y);
+        let (pitch, gw, gh) = measure(w as usize, h as usize);
+        Span { x, y, pitch, w: gw, h: gh, rest: ((w - (gw * pitch) as i32) / 2, (h - (gh * pitch) as i32) / 2) }
+    }
+    /// Which dot of the whole each dot of a screen is. All of them have the same distance, or lines would not meet.
+    fn part(&self, m: &Monitor, w: usize, h: usize) -> Vec<usize> {
+        let p = self.pitch as i32;
+        let at = |from: i32, size: i32, n: usize, rest: i32, i: usize, most: usize| ((from + (size - n as i32 * p) / 2 + i as i32 * p + p / 2 - rest) / p).clamp(0, most as i32 - 1) as usize;
+        (0..w * h).map(|i| at(m.y - self.y, m.h, h, self.rest.1, i / w, self.h) * self.w + at(m.x - self.x, m.w, w, self.rest.0, i % w, self.w)).collect()
+    }
+}
+
+/// One moment of a wallpaper that goes across these screens, `w` wide. Between and beside them there is nothing.
+pub fn panorama(scene: Scene, colors: Colors, facts: &Facts, all: &[Monitor], w: u32) -> Pixels {
+    let s = Span::of(all);
+    let (fw, fh) = shape(all);
+    let mut px = picture(scene, colors, facts, w, (w as f32 * fh / fw).round().max(1.0) as u32, 6.0);
+    let k = fw / w as f32;
+    for (i, c) in px.bgra.chunks_mut(4).enumerate() {
+        let (x, y) = (((i as u32 % w) as f32 + 0.5) * k + s.x as f32, ((i as u32 / w) as f32 + 0.5) * k + s.y as f32);
+        let edge = 2.0 * k;
+        if !all.iter().any(|m| x > m.x as f32 + edge && y > m.y as f32 + edge && x < (m.x + m.w) as f32 - edge && y < (m.y + m.h) as f32 - edge) {
+            c.fill(0);
+        }
+    }
+    px
+}
+/// How wide and high all screens are together.
+pub fn shape(all: &[Monitor]) -> (f32, f32) {
+    let s = Span::of(all);
+    let far = |f: fn(&Monitor) -> i32| all.iter().map(f).max().unwrap_or(1);
+    ((far(|m| m.x + m.w) - s.x) as f32, (far(|m| m.y + m.h) - s.y) as f32)
+}
+
 /// What the desktop should look like.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Order {
@@ -1073,6 +1121,8 @@ pub struct Order {
     pub track: Option<Track>,
     /// Only those with a wallpaper of ours.
     pub screens: Vec<(Monitor, Scene)>,
+    /// They share one picture.
+    pub wide: bool,
     /// No movement, only what is true now.
     pub still: bool,
     /// Nobody can see it.
@@ -1109,6 +1159,8 @@ struct Screen {
     of: (Monitor, Scene),
     canvas: Canvas,
     show: Show,
+    /// Its dots in the picture that all screens share.
+    part: Vec<usize>,
     stamps: Stamps,
     was: Vec<u8>,
     due: Instant,
@@ -1119,12 +1171,17 @@ fn run(from: Receiver<Order>) {
     let Ok(mut order) = from.recv() else { return };
     let begin = Instant::now();
     let mut screens: Vec<Screen> = vec![];
+    let mut shared = None::<Show>;
     let (mut fresh, mut look) = (true, begin);
     loop {
         loop {
             match from.try_recv() {
                 Ok(o) => {
                     if (o.colors, &o.name, o.h24, o.language, o.home) != (order.colors, &order.name, order.h24, order.language, order.home) {
+                        screens.clear();
+                    }
+                    // Another arrangement is another picture, for all of them.
+                    if o.wide != order.wide || o.wide && o.screens != order.screens {
                         screens.clear();
                     }
                     if o.track != order.track {
@@ -1151,14 +1208,19 @@ fn run(from: Receiver<Order>) {
         if std::mem::take(&mut fresh) {
             // A screen whose wallpaper stays the same goes on without a blink.
             let mut old: Vec<Screen> = std::mem::take(&mut screens).into_iter().filter(|s| s.canvas.alive() && order.screens.contains(&s.of)).collect();
+            let span = order.wide.then(|| Span::of(&order.screens.iter().map(|s| s.0.clone()).collect::<Vec<_>>()));
+            if screens.is_empty() && old.is_empty() {
+                shared = span.as_ref().zip(order.screens.first()).map(|(s, of)| Show::new(of.1, s.w, s.h));
+            }
             for of in &order.screens {
                 if let Some(i) = old.iter().position(|s| s.of == *of) {
                     screens.push(old.swap_remove(i));
                     continue;
                 }
                 let Some(canvas) = Canvas::new(&of.0) else { continue };
-                let (pitch, w, h) = measure(canvas.w, canvas.h);
-                screens.push(Screen { of: of.clone(), canvas, show: Show::new(of.1, w, h), stamps: Stamps::new(pitch, order.colors.on(of.1)), was: vec![], due: now, seen: !order.hidden });
+                let (pitch, w, h) = span.as_ref().map_or_else(|| measure(canvas.w, canvas.h), |s| (s.pitch, canvas.w / s.pitch, canvas.h / s.pitch));
+                let part = span.as_ref().map_or(vec![], |s| s.part(&of.0, w, h));
+                screens.push(Screen { of: of.clone(), canvas, show: Show::new(of.1, w, h), part, stamps: Stamps::new(pitch, order.colors.on(of.1)), was: vec![], due: now, seen: !order.hidden });
             }
             if screens.len() < order.screens.len() {
                 // Explorer is not there yet.
@@ -1166,19 +1228,32 @@ fn run(from: Receiver<Order>) {
             }
         }
         let facts = Facts { name: order.name.clone(), h24: order.h24, now: util::local_now(), track: order.track.clone(), home: order.home, out: order.out.clone() };
-        for s in screens.iter_mut().filter(|s| s.seen && s.due <= now) {
-            // Whoever wants no movement gets a picture in which everything has arrived.
-            let t = if order.still { 4.0 } else { (now - begin).as_secs_f32() };
-            if order.still && (s.was.is_empty() || s.of.1 != Scene::Rain) {
-                s.show.draw(&facts, 0.0);
+        // Whoever wants no movement gets a picture in which everything has arrived.
+        let t = if order.still { 4.0 } else { (now - begin).as_secs_f32() };
+        if let Some(show) = shared.as_mut().filter(|_| screens.iter().any(|s| s.seen && s.due <= now)) {
+            if order.still && (screens.iter().any(|s| s.was.is_empty()) || show.scene != Scene::Rain) {
+                show.draw(&facts, 0.0);
             }
-            s.show.draw(&facts, t);
+            show.draw(&facts, t);
+            // All at the same moment, or what goes from one to the other would jump.
+            for s in screens.iter_mut().filter(|s| s.seen) {
+                s.due = now;
+                s.show.grid.cells.iter_mut().zip(&s.part).for_each(|(c, i)| *c = show.grid.cells[*i]);
+            }
+        }
+        for s in screens.iter_mut().filter(|s| s.seen && s.due <= now) {
+            if shared.is_none() {
+                if order.still && (s.was.is_empty() || s.of.1 != Scene::Rain) {
+                    s.show.draw(&facts, 0.0);
+                }
+                s.show.draw(&facts, t);
+            }
             let w = s.canvas.w;
             let parts = s.stamps.press(&s.show.grid, &mut s.was, s.canvas.pixels(), w);
             if !parts.is_empty() {
                 s.canvas.show(&parts);
             }
-            s.due = now + Duration::from_millis(if order.still { 20_000 } else { s.show.pace(t) as u64 });
+            s.due = now + Duration::from_millis(if order.still { 20_000 } else { shared.as_ref().unwrap_or(&s.show).pace(t) as u64 });
         }
         let next = screens.iter().filter(|s| s.seen).map(|s| s.due).fold(look, Instant::min);
         backdrop::rest(next.saturating_duration_since(Instant::now()).as_millis() as u32 + 1);
@@ -1188,7 +1263,7 @@ fn run(from: Receiver<Order>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const ALL: [Scene; 16] = [
+    const ALL: [Scene; 17] = [
         Scene::Greeting,
         Scene::Clock,
         Scene::Dial,
@@ -1201,6 +1276,7 @@ mod tests {
         Scene::Mars,
         Scene::Sagrada,
         Scene::Fuji,
+        Scene::Bridge,
         Scene::Cyberpunk,
         Scene::Turtle,
         Scene::Window,
@@ -1221,7 +1297,7 @@ mod tests {
     #[test]
     fn every_wallpaper_fits_every_screen() {
         for scene in ALL {
-            for (w, h) in [(2560, 1440), (1366, 768), (1080, 1920), (3440, 1440), (300, 169)] {
+            for (w, h) in [(2560, 1440), (1366, 768), (1080, 1920), (3440, 1440), (4480, 1440), (300, 169)] {
                 let (_, gw, gh) = measure(w, h);
                 let mut s = Show::new(scene, gw, gh);
                 for i in 0..12 {
@@ -1229,6 +1305,25 @@ mod tests {
                 }
                 assert!(s.grid.cells.iter().all(|c| *c < 32), "{scene:?}");
                 assert!(s.grid.cells.iter().any(|c| c & TOP > 8), "{scene:?} is empty at {w}x{h}");
+            }
+        }
+    }
+    #[test]
+    fn one_picture_goes_on_where_the_next_screen_begins() {
+        let screen = |x, y, w, h| Monitor { id: 1, name: String::new(), x, y, w, h, scale: 1.0, primary: x == 0 };
+        for all in [[screen(0, 0, 2560, 1440), screen(2560, 174, 1920, 1080)], [screen(0, 0, 1920, 1080), screen(-1920, 0, 1920, 1080)], [screen(0, 0, 1920, 1080), screen(0, 1080, 1920, 1080)]] {
+            let s = Span::of(&all);
+            for m in &all {
+                let (w, h) = (m.w as usize / s.pitch, m.h as usize / s.pitch);
+                let part = s.part(m, w, h);
+                assert!(part.iter().all(|i| *i < s.w * s.h));
+                // Every dot is where it would be if the screens were one, but for less than a dot.
+                for i in [0, w - 1, w * (h - 1), w * h - 1] {
+                    let here = |n: usize, k: usize, from: i32, size: i32| from + (size - (k * s.pitch) as i32) / 2 + (n * s.pitch) as i32;
+                    let x = here(part[i] % s.w, s.w, s.x, (s.w * s.pitch) as i32 + 2 * s.rest.0) - here(i % w, w, m.x, m.w);
+                    let y = here(part[i] / s.w, s.h, s.y, (s.h * s.pitch) as i32 + 2 * s.rest.1) - here(i / w, h, m.y, m.h);
+                    assert!(x.abs() <= s.pitch as i32 && y.abs() <= s.pitch as i32, "{x} {y}");
+                }
             }
         }
     }

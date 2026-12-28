@@ -15,10 +15,9 @@ use smooth_core::i18n::tr;
 use smooth_core::ics::Event;
 use smooth_core::release::{Note, Release, Version};
 use smooth_core::removal::{Entry, Remove};
-use smooth_core::stash::{Picture, Sort, StashKind};
+use smooth_core::stash::{Picture, StashKind};
 use smooth_core::store::{OwnEvent, Todo};
 use smooth_core::tasks::Task;
-use smooth_core::usage::{Plan, Window};
 use smooth_core::{rect, Rect};
 use smooth_platform as os;
 use smooth_platform::image::Pixels;
@@ -81,8 +80,19 @@ pub fn run(args: &[String]) -> Result<()> {
                 st.track = None;
             }
             let num = |k: &str, or: f32| val(k).and_then(|v| v.parse().ok()).unwrap_or(or);
+            if has("two") {
+                let px = crate::wall::panorama(scene, crate::wall::Colors::of(&st.pal), &st.facts(), &st.displays, num("w", 4480.0) as u32);
+                return os::image::save_png(std::path::Path::new(args.get(1).map_or("out.png", |s| s.as_str())), &px);
+            }
             let px = crate::wall::picture(scene, crate::wall::Colors::of(&st.pal), &st.facts(), num("w", 1920.0) as u32, num("h", 1080.0) as u32, num("after", 6.0));
             return os::image::save_png(std::path::Path::new(args.get(1).map_or("out.png", |s| s.as_str())), &px);
+        }
+        if has("two") {
+            (st.wall_on, st.cfg.look.wide, st.cfg.look.scene) = (None, true, Scene::Bridge);
+        }
+        if has("full") {
+            st.cfg.bar.full = true;
+            st.cfg.bar.order = vec![Island::Cpu, Island::Memory, Island::Pill, Island::Search, Island::Apps, Island::Music, Island::Clipboard, Island::Timer, Island::Status, Island::ShowDesktop];
         }
         let Some(list) = pick(&mut st, name) else {
             eprintln!("unknown view: {name}");
@@ -113,14 +123,20 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     Some(vec![match name {
         "bar" => return Some(vec![]),
         "home" => What::Home,
-        "month" => {
-            st.month = true;
-            st.tab = Tab::Todo;
-            What::Home
+        "timer" | "timer-bar" => {
+            st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true });
+            return Some(if name == "timer" { vec![What::Widget(Island::Timer)] } else { vec![] });
         }
         "notes" => {
             st.tab = Tab::Notes;
             What::Home
+        }
+        "find" => {
+            st.drafts.insert(Field::Search, TextBox::new("no"));
+            st.field = Some(Field::Search);
+            st.finding = Some(1);
+            st.results = crate::search::results(st, "no");
+            What::Find
         }
         "start" => What::Start,
         "search" => {
@@ -139,11 +155,8 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }
             What::Update
         }
-        "clips" | "clips-pictures" | "clips-search" | "clips-empty" | "shot" | "pill-shot" => {
+        "clips" | "clips-search" | "clips-empty" | "shot" | "pill-shot" => {
             copy(st);
-            if name.ends_with("pictures") {
-                st.sort = Sort::Pictures;
-            }
             if name.ends_with("search") {
                 st.drafts.insert(Field::Clips, TextBox::new("the"));
             }
@@ -151,7 +164,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 st.stash = Default::default();
             }
             st.field = Some(Field::Clips);
-            st.clips = st.stash.find(st.draft(Field::Clips), st.sort);
+            st.clips = st.stash.find(st.draft(Field::Clips));
             st.selected = st.newest();
             match name {
                 "shot" => What::Shot,
@@ -171,8 +184,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Home
         }
         "switcher" => What::Switcher,
-        "preview" => {
-            (st.trial, st.wall_page) = (Some(smooth_core::config::Scene::Dial), 0);
+        "preview" | "preview-wide" => {
+            (st.trial, st.wall_page) = (Some(smooth_core::config::Scene::Bridge), 0);
+            if name.ends_with("wide") {
+                st.wall_on = Some(Place::Across);
+            }
             What::Walls
         }
         "windows" => What::Windows("Notes".into()),
@@ -208,7 +224,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }
             match name {
                 "tray-bar" => {
-                    st.cfg.bar.order.retain(|i| !matches!(i, Island::Github | Island::Ai));
+                    st.cfg.bar.order.retain(|i| *i != Island::Github);
                     st.tasks.retain(|t| matches!(t.id.as_str(), "Microsoft.Windows.Explorer" | "MSEdge" | "Notes"));
                     st.code = None;
                     return Some(vec![]);
@@ -256,7 +272,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     "agents" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Working), agent("Release notes", Phase::Working)]),
                     "code" => {}
                     "volume" => st.volume_until = Some(soon),
-                    "timer" => st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true }),
+                    "timer" => {
+                        st.cfg.bar.order.retain(|i| *i != Island::Timer);
+                        st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true });
+                    }
                     _ => {}
                 }
                 st.cfg.alerts.agents = Agents::All;
@@ -500,10 +519,15 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
         match list.first() {
             None => {
                 let all = layout::islands(st, sh, &mut ctx, None);
+                if let Some(r) = layout::plate(st, ctx) {
+                    glass(p, st, rect(r.x - 2.0, r.y + h - ctx.h, r.w + 4.0, r.h + 4.0), 0.0);
+                }
                 for (i, r) in all {
                     let r = r.offset(0.0, h - ctx.h);
                     let what = What::Island(i);
-                    glass(p, st, r, views::radius(&what, r.h));
+                    if !layout::bare(st, i, r) {
+                        glass(p, st, r, views::radius(&what, r.h));
+                    }
                     view(p, st, ctx, &what, r);
                 }
             }
@@ -518,10 +542,10 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
 }
 
 /// A made-up day, so that every view has something to show.
-fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
+pub fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();
-    cfg.bar.order = vec![Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Music, Island::Search, Island::Apps, Island::Ai, Island::Disk, Island::ShowDesktop];
+    cfg.bar.order = vec![Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Music, Island::Search, Island::Apps, Island::Disk, Island::ShowDesktop];
     cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0 });
     cfg.feeds.github = "ada".into();
     cfg.bar.hidden_apps = vec!["Hidden".into()];
@@ -689,13 +713,6 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         hours: (0..24).map(|i| (((16 + i) % 24) as u8, 17.0 - i as f32 * 0.4, if i % 5 == 3 { Sky::Rain } else { Sky::Partly }, i as f32 * 7.0 % 60.0)).collect(),
         days: (0..7).map(|i| (day.add(i), 6.0 + i as f32, 15.0 + (i % 3) as f32 * 2.0, [Sky::Partly, Sky::Rain, Sky::Clear][i as usize % 3])).collect(),
     });
-    let win = |label: &str, used, left, length| Window { label: label.into(), used, resets_at: utc + left, length };
-    let plan = |id: &str, name: &str, maker: &str, windows, ago| Plan { id: id.into(), name: name.into(), maker: maker.into(), windows, seen: utc - ago, spare: 0 };
-    st.accounts = vec![
-        plan("claude", "Claude", "Claude", vec![win("", 58.0, 7200, 18000), win("", 34.0, 4 * 86400, 7 * 86400)], 0),
-        plan("codex", "Codex", "Codex", vec![win("", 81.0, 9000, 18000), win("", 61.0, 2 * 86400, 7 * 86400)], 4000),
-    ];
-    st.found = crate::jobs::Found { t3: Some(2), claude: true, ..Default::default() };
     st.github = (0..200).map(|i| (day.add(i - 199), [0, 2, 1, 3, 4, 0, 1][(i * i) as usize % 7], (i * i) as u32 % 7 * 2)).map(|(d, l, n)| (d, l, if l == 0 { 0 } else { n.max(1) })).collect();
     for d in 0..7 {
         for (i, a) in ids.iter().enumerate().take(5) {
@@ -703,9 +720,9 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         }
     }
     st.recent = vec![("notepad.exe".into(), r"C:\Windows\notepad.exe".into()), ("win.ini".into(), r"C:\Windows\win.ini".into())];
-    let screen = |n: &str, x, w, h| os::util::Monitor { id: x as isize, name: n.into(), x, y: 0, w, h, scale: 1.0, primary: x == 0 };
-    st.displays = vec![screen("A", 0, 2560, 1440), screen("B", 2560, 1920, 1080)];
-    st.wall_on = Some("B".into());
+    let screen = |n: &str, x, y, w, h| os::util::Monitor { id: x as isize, name: n.into(), x, y, w, h, scale: 1.0, primary: x == 0 };
+    st.displays = vec![screen("A", 0, 0, 2560, 1440), screen("B", 2560, 174, 1920, 1080)];
+    st.wall_on = Some(Place::On("B".into()));
     st.cfg.look.set_scene(Some("B"), Scene::Earth);
     st.towns = vec![];
     st

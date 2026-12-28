@@ -303,6 +303,42 @@ impl<'a> Painter<'a> {
             self.dot(x + radius * s, y - radius * c, width * 0.46, if i < lit { &on } else { &off });
         }
     }
+    /// An arrow that goes round nearly once, clockwise or the other way round, with its tip at the top.
+    pub fn turn(&self, x: f32, y: f32, radius: f32, width: f32, clockwise: bool, col: Color) {
+        let Some(b) = self.brush(col) else { return };
+        let d = if clockwise { 1.0 } else { -1.0 };
+        let at = |dx: f32, dy: f32| v2(x + d * dx, y + dy);
+        let draw = || -> windows::core::Result<()> {
+            unsafe {
+                let factory = self.dc.GetFactory()?;
+                let line = factory.CreatePathGeometry()?;
+                let sink = line.Open()?;
+                let (s, c) = 0.8f32.sin_cos();
+                sink.BeginFigure(at(radius * s, -radius * c), D2D1_FIGURE_BEGIN_HOLLOW);
+                sink.AddArc(&D2D1_ARC_SEGMENT {
+                    point: at(0.0, -radius),
+                    size: windows::Win32::Graphics::Direct2D::Common::D2D_SIZE_F { width: radius, height: radius },
+                    rotationAngle: 0.0,
+                    sweepDirection: if clockwise { D2D1_SWEEP_DIRECTION_CLOCKWISE } else { D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE },
+                    arcSize: D2D1_ARC_SIZE_LARGE,
+                });
+                sink.EndFigure(D2D1_FIGURE_END_OPEN);
+                sink.Close()?;
+                self.dc.DrawGeometry(&line, &b, width, None);
+                let tip = factory.CreatePathGeometry()?;
+                let sink = tip.Open()?;
+                let k = radius * 0.36;
+                sink.BeginFigure(at(k * 1.4, -radius), D2D1_FIGURE_BEGIN_FILLED);
+                sink.AddLine(at(-k * 0.2, -radius - k));
+                sink.AddLine(at(-k * 0.2, -radius + k));
+                sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                sink.Close()?;
+                self.dc.FillGeometry(&tip, &b, None);
+            }
+            Ok(())
+        };
+        let _ = draw();
+    }
     fn dot(&self, x: f32, y: f32, radius: f32, b: &ID2D1SolidColorBrush) {
         unsafe { self.dc.FillEllipse(&D2D1_ELLIPSE { point: v2(x, y), radiusX: radius, radiusY: radius }, b) }
     }
@@ -310,6 +346,17 @@ impl<'a> Painter<'a> {
     fn snap(&self, x: f32, y: f32) -> (f32, f32) {
         let k = self.scale;
         (((self.base.M31 + x * k).round() - self.base.M31) / k, ((self.base.M32 + y * k).round() - self.base.M32) / k)
+    }
+    /// An arrow of dots around a point, pointing up or down.
+    pub fn arrow(&self, x: f32, y: f32, step: f32, up: bool, col: Color) {
+        let Some(b) = self.brush(col) else { return };
+        for (row, line) in ["  #  ", "  #  ", "# # #", " ### ", "  #  "].iter().enumerate() {
+            for (at, _) in line.char_indices().filter(|p| p.1 == '#') {
+                let dy = (row as f32 - 2.0) * step;
+                let (x, y) = self.snap(x + (at as f32 - 2.0) * step, y + if up { -dy } else { dy });
+                self.dot(x, y, step * 0.4, &b);
+            }
+        }
     }
     /// How far something is, as a band of dots.
     pub fn meter(&self, a: Rect, value: f32, col: Color, track: Color) {

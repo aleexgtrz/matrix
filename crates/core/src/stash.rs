@@ -57,19 +57,6 @@ pub struct StashItem {
     pub picture: Option<Picture>,
 }
 
-/// A part of the list.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Sort {
-    #[default]
-    All,
-    Pictures,
-    Texts,
-    Files,
-}
-impl Sort {
-    pub const ALL: [Sort; 4] = [Sort::All, Sort::Pictures, Sort::Texts, Sort::Files];
-}
-
 impl StashItem {
     /// The picture that stands for it: itself, or the first one among copied files.
     pub fn face(&self) -> Option<&str> {
@@ -104,14 +91,6 @@ impl StashItem {
         // Someone may have copied a book.
         let head: String = t.trim_start().chars().take(400).collect();
         head.split_whitespace().collect::<Vec<_>>().join(" ")
-    }
-    pub fn is(&self, s: Sort) -> bool {
-        match s {
-            Sort::All => true,
-            Sort::Pictures => self.face().is_some(),
-            Sort::Texts => matches!(self.kind, StashKind::Text(_) | StashKind::Code { .. }),
-            Sort::Files => matches!(self.kind, StashKind::Files(_)),
-        }
     }
     /// What a search looks through.
     fn words(&self) -> String {
@@ -253,9 +232,9 @@ impl Stash {
         images(&gone)
     }
     /// What fits a query, pinned ones first, then the newest. Every word has to be in there somewhere.
-    pub fn find(&self, query: &str, sort: Sort) -> Vec<u64> {
+    pub fn find(&self, query: &str) -> Vec<u64> {
         let words: Vec<String> = query.split_whitespace().map(|w| w.chars().map(fold).collect()).collect();
-        let mut v: Vec<&StashItem> = self.items.iter().filter(|i| i.is(sort)).collect();
+        let mut v: Vec<&StashItem> = self.items.iter().collect();
         if !words.is_empty() {
             v.retain(|i| {
                 let t = i.words();
@@ -356,16 +335,13 @@ mod tests {
         s.push(StashKind::Files(vec![r"C:\Trip\Beach.JPG".into(), r"C:\Trip\plan.pdf".into()]), 4, None);
         s.push(text("https://example.com/plan"), 5, None);
         s.items[4].pinned = true;
-        let all: Vec<u64> = s.find("", Sort::All);
+        let all: Vec<u64> = s.find("");
         assert_eq!(all, [1, 5, 4, 3, 2], "pinned first, then the newest");
-        assert_eq!(s.find("gesla ZAZ", Sort::All), [1]);
-        assert_eq!(s.find("screenshot", Sort::All), [2]);
-        assert_eq!(s.find("picture", Sort::All), [4, 3, 2]);
-        assert_eq!(s.find("plan", Sort::All), [5, 4]);
-        assert_eq!(s.find("plan", Sort::Files), [4]);
-        assert_eq!(s.find("", Sort::Pictures), [4, 3, 2]);
-        assert_eq!(s.find("", Sort::Texts), [1, 5]);
-        assert!(s.find("plan nothing", Sort::All).is_empty());
+        assert_eq!(s.find("gesla ZAZ"), [1]);
+        assert_eq!(s.find("screenshot"), [2]);
+        assert_eq!(s.find("picture"), [4, 3, 2]);
+        assert_eq!(s.find("plan"), [5, 4]);
+        assert!(s.find("plan nothing").is_empty());
     }
     #[test]
     fn knows_what_it_is() {

@@ -354,7 +354,16 @@ impl App {
             // The menu was in the way of whatever is under it: this click only closed it.
             return;
         }
-        let Some((slot, place)) = hit else { return };
+        let Some((slot, place)) = hit else {
+            if self.screens[n].on_plate(&self.st, x, y) {
+                match button {
+                    Button::Right => self.open_menu(What::Menu(Menu::Bar), self.screens[n].m.id, x, y),
+                    _ if self.shown.panel.is_some() => self.close(true),
+                    _ => {}
+                }
+            }
+            return;
+        };
         let Some((spot, r)) = place.and_then(|p| self.screens[n].spot(slot, p)).map(|(s, r)| (s.clone(), r)) else {
             // On an empty part of the bar the right button still means the bar's menu.
             if self.is_island(n, slot) && button == Button::Right {
@@ -385,6 +394,7 @@ impl App {
                 Grab::Slide(s.clone(), r, thick)
             }
             (Act::Field(f), Button::Left) => {
+                self.find_on_bar(n, slot);
                 self.set_field(Some(*f));
                 self.place_caret(n, slot, *f, x, win::held(VK_SHIFT));
                 Grab::Text(*f, slot)
@@ -624,7 +634,7 @@ impl App {
             let steps = self.turned / 120;
             if steps != 0 {
                 self.turned -= steps * 120;
-                let all = crate::views::walls::pages(self.screens[n].ctx) as i32;
+                let all = crate::views::walls::pages(&self.st, self.screens[n].ctx) as i32;
                 self.act(Act::WallPage((self.st.wall_page as i32 - steps).rem_euclid(all) as usize), self.keyboard());
             }
             return;
@@ -656,7 +666,7 @@ impl App {
     /// The field that has the caret when nothing else does.
     fn home_field(&self) -> Option<Field> {
         match self.panel()? {
-            What::Start => Some(Field::Search),
+            What::Start | What::Find => Some(Field::Search),
             What::Clips => Some(Field::Clips),
             _ => None,
         }
@@ -687,6 +697,14 @@ impl App {
             self.st.drafts.entry(f).or_default();
         }
         self.dirty |= topic::EDIT;
+    }
+    /// The field on the bar works like a panel of its own: it takes the keyboard, and gives it back.
+    fn find_on_bar(&mut self, n: usize, slot: Slot) {
+        let monitor = self.screens[n].m.id;
+        let there = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Find && p.monitor == monitor);
+        if matches!(slot, Slot::Bar(_)) && !there {
+            self.open(What::Find, Some(monitor), None);
+        }
     }
     fn place_caret(&mut self, n: usize, slot: Slot, f: Field, x: f32, select: bool) {
         if self.composing() {
@@ -807,7 +825,7 @@ impl App {
             return;
         }
         let menu = self.shown.menu.is_some();
-        let searching = self.panel() == Some(&What::Start) && !self.st.draft(Field::Search).trim().is_empty();
+        let searching = matches!(self.panel(), Some(What::Start | What::Find)) && !self.st.draft(Field::Search).trim().is_empty();
         match k {
             VK_ESCAPE if menu => return self.close_menu(),
             // Back to where it was chosen, with the wallpaper from before.
@@ -815,7 +833,7 @@ impl App {
             VK_LEFT | VK_RIGHT | VK_RETURN if !menu && self.focus.is_none() && self.panel() == Some(&What::Walls) => {
                 let by = if k == VK_LEFT { -1 } else { 1 };
                 let act = match self.st.trial {
-                    Some(s) if k != VK_RETURN => Act::TryWall(crate::views::walls::beside(s, by)),
+                    Some(s) if k != VK_RETURN => Act::TryWall(crate::views::walls::beside(&self.st, s, by)),
                     _ => Act::KeepWall,
                 };
                 return self.act(act, self.keyboard());
@@ -897,7 +915,7 @@ impl App {
         let p = self.shown.menu.as_ref().or(self.shown.panel.as_ref())?;
         let n = self.screens.iter().position(|s| s.m.id == p.monitor)?;
         let slot = [Slot::Menu, Slot::Sheet, Slot::Pop].into_iter().find(|s| self.screens[n].surface(*s).is_some());
-        Some((n, slot.or_else(|| crate::overlay::grows_from(&self.st, &p.what).map(Slot::Bar))?))
+        Some((n, slot.or_else(|| if p.what == What::Find { Some(Slot::Bar(Island::Search)) } else { crate::overlay::grows_from(&self.st, &p.what).map(Slot::Bar) })?))
     }
     /// Move the focus along the reading order.
     fn step(&mut self, by: isize) {
@@ -947,6 +965,7 @@ impl App {
     fn focus_on(&mut self, n: usize, slot: Slot, p: Place) {
         let act = self.screens[n].spot(slot, p).map(|s| s.0.act.clone());
         if let Some(Act::Field(f)) = act {
+            self.find_on_bar(n, slot);
             // A field shows its own caret.
             self.show_focus(None);
             self.set_field(Some(f));
@@ -1033,6 +1052,8 @@ impl App {
         }
         if self.st.field.is_some() {
             if let Some((n, slot)) = self.front() {
+                // The words are on the bar, whatever is open above it.
+                let slot = if self.panel() == Some(&What::Find) { Slot::Bar(Island::Search) } else { slot };
                 let s = &self.screens[n];
                 if let Some(r) = s.surface(slot).and_then(|f| Some(f.page.caret()?.offset(f.rect.x, f.rect.y))) {
                     let r = crate::surface::px(r, s.scale);
@@ -1258,13 +1279,14 @@ impl App {
                 self.at_the_edge(n);
                 let (x, y) = self.screens[n].desktop_point(sx, sy);
                 let over = match self.screens[n].hit(&self.st, x, y) {
-                    Some((Slot::Bar(i @ (Island::Pill | Island::Status)), _)) => Some(i),
+                    Some((Slot::Bar(i @ (Island::Pill | Island::Status | Island::Clipboard)), _)) => Some(i),
                     _ => None,
                 };
-                if let Some(over) = over.filter(|_| self.shown.panel.is_none() && self.st.cfg.home.stash) {
-                    (self.st.tab, self.st.day) = (Tab::Stash, self.st.today());
+                if let Some(over) = over.filter(|_| self.shown.panel.is_none() && self.st.cfg.feeds.clipboard) {
                     if let (m, Some(r)) = (self.screens[n].m.id, self.screens[n].island(over)) {
-                        self.open_soft(What::Home, m, r);
+                        self.open_clips();
+                        self.set_field(None);
+                        self.open_soft(What::Clips, m, r);
                     }
                 }
                 self.cancel(Tick::Unhover);
@@ -1293,6 +1315,7 @@ impl App {
                 self.slide_end(x);
             }
             (Ask::Text(t), Act::Field(f)) => {
+                self.find_on_bar(n, slot);
                 self.set_field(Some(*f));
                 self.st.drafts.insert(*f, TextBox::new(&t));
                 self.dirty |= topic::EDIT;

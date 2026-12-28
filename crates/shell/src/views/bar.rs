@@ -5,7 +5,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, Count, Detail, DiskShows, Island};
+use smooth_core::config::{DiskShows, Island};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr, weekday_short};
@@ -17,10 +17,16 @@ pub const PILL_H: f32 = H;
 pub const SLOT: f32 = 42.0;
 /// Corners of the islands.
 pub const ROUND: f32 = 12.0;
+/// An island that is only a sign, on the bar in one piece. Two of them stand together, with nothing between.
+pub const SIGN: f32 = 32.0;
+/// The way to the desktop there, narrower still.
+const EDGE: f32 = 20.0;
 /// Highlights on it: 4 from its edge, so their corners run in parallel.
 const INNER: f32 = ROUND - 4.0;
 /// The size of figures on the bar: just large enough to be made of dots.
 const FIGURE: f32 = 18.0;
+/// The part of the search with the sign, in front of the words.
+const GLASS: f32 = 39.0;
 /// On a narrower screen the search is only its icon.
 const WIDE: f32 = 1500.0;
 /// The sprite of the mark, among those of the apps.
@@ -95,16 +101,28 @@ pub fn pill_height(st: &State) -> f32 {
 pub fn draw(ui: &mut Ui, i: Island) {
     let (st, ctx, c, h) = (ui.st, ui.ctx, ui.c, ui.p.area().h);
     let sh = ui.p.shared();
-    if let Some(whole) = whole(st, i) {
+    if i == Island::Search && ctx.w >= WIDE {
+        // A field like any other. Its glass can be taken hold of, to put the island elsewhere.
+        let mut a = ui.p.area();
+        let glass = a.cut_left(GLASS);
+        for (r, act) in [(glass, Act::Open(What::Find)), (a, Act::Field(Field::Search))] {
+            let s = ui.spot(r, tr("Search apps, files and the web"), ROUND, act);
+            s.alt = Act::Open(What::Menu(Menu::Bar));
+            s.glow = None;
+            s.role = if r == a { Role::Field } else { Role::Button };
+        }
+    } else if let Some(whole) = whole(st, i) {
         let a = ui.p.area();
-        let s = ui.spot(a, &whole.0, ROUND, whole.1);
+        // In the bar in one piece it lights up like the signs next to the clock.
+        let (a, round) = if a.w <= SIGN { (a.center(a.w, SIGN), INNER) } else { (a, ROUND) };
+        let s = ui.spot(a, &whole.0, round, whole.1);
         s.alt = Act::Open(What::Menu(Menu::Bar));
         s.detail = detail(st, i);
         s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill() == Pill::Shot);
         // Without words on it, it says them when pointed at.
         s.tip = match i {
-            Island::Ai if st.cfg.ai.detail == Detail::Rings => Some(s.detail.clone()),
-            Island::ShowDesktop => Some(s.label.clone()),
+            Island::ShowDesktop | Island::Clipboard => Some(s.label.clone()),
+            Island::Timer if st.timer.is_none() => Some(s.label.clone()),
             Island::Search if ctx.w < WIDE => Some(s.label.clone()),
             _ => None,
         };
@@ -123,12 +141,8 @@ fn detail(st: &State, i: Island) -> String {
             DiskShows::Activity => format!("{}: {}", d.letter, tr("{} active").replace("{}", &percent(d.busy))),
         }),
         Island::Network => format!("{} {}, {} {}", tr("Download"), speed(s.down), tr("Upload"), speed(s.up)),
-        Island::Ai => {
-            let all: Vec<_> = on_bar(st).map(|(p, w)| format!("{} {}", p.name, percent(st.cfg.ai.shown(w.used / 100.0)))).collect();
-            let what = if st.cfg.ai.count == Count::Left && !all.is_empty() { format!("{} ", tr("Left:")) } else { String::new() };
-            what + &all.join(", ")
-        }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
+        Island::Timer => st.timer.as_ref().map_or(String::new(), |t| countdown(t.left().as_secs_f32().ceil() as i64)),
         _ => String::new(),
     }
 }
@@ -164,23 +178,18 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
         }),
         Island::Music => Some((playing(st)?, Act::Toggle(What::Widget(i)))),
+        Island::Timer => w("Timer"),
+        Island::Clipboard => Some((tr("Clipboard").into(), Act::Toggle(What::Clips))),
         Island::Memory => w("Memory"),
         Island::Cpu => w("Processor"),
         Island::Disk => w("Disks"),
         Island::Network => w("Network"),
-        Island::Ai => w("AI limits"),
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
         Island::Search => Some((tr("Search apps, files and the web").into(), Act::Toggle(What::Start))),
         Island::Status | Island::Apps | Island::Tray => None,
     }
-}
-
-/// The AI accounts on the bar, each with the limit that stands for it.
-fn on_bar(st: &State) -> impl Iterator<Item = (&smooth_core::usage::Plan, smooth_core::usage::Window)> {
-    let seats = smooth_core::usage::seats(&st.cfg.ai, &st.accounts);
-    st.accounts.iter().zip(seats).filter(|x| x.1 == smooth_core::config::Seat::Bar).filter_map(|(p, _)| Some((p, p.main(st.cfg.ai.number, utc(st))?)))
 }
 
 pub fn percent(v: f32) -> String {
@@ -206,20 +215,12 @@ pub fn dial(p: &smooth_compose::Painter, c: &Palette, x: f32, y: f32, radius: f3
         p.ring(x, y, radius, width, (lit - 1.0) / n, load_color(c, load), Color::WHITE.alpha(0.0));
     }
 }
-/// The empty part next to it. That is all there is to see of a limit with nothing left, so it has to say so.
+/// The empty part next to it. That is all there is to see when nothing is left, so it has to say so.
 pub fn load_track(c: &Palette, v: f32) -> Color {
     if v > 0.8 {
         load_color(c, v).alpha(0.3)
     } else {
         c.track
-    }
-}
-/// How far a limit is used, in words.
-pub fn limit(ai: &Ai, used: f32) -> String {
-    let p = percent(ai.shown(used / 100.0));
-    match ai.count {
-        Count::Left => tr("{} left").replace("{}", &p),
-        Count::Used => p,
     }
 }
 pub fn speed(v: f64) -> String {
@@ -312,15 +313,34 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
         Island::Music => return music(f, st),
-        Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
+        Island::Timer if st.timer.is_some() => return timer(f, st),
+        Island::Timer | Island::Clipboard => {
+            let glyph = if i == Island::Timer { g::TIMER } else { g::PASTE };
+            return f.add(if st.cfg.bar.full { SIGN } else { H }, |ui, r| ui.p.icon(glyph, r, 15.0, c.text));
+        }
+        // The edge of the screen in dots: there for whoever looks for it.
+        Island::ShowDesktop => {
+            return f.add(if st.cfg.bar.full { EDGE } else { H }, |ui, r| {
+                for n in -2..=2 {
+                    ui.p.circle(r.cx(), r.cy() + n as f32 * 4.5, 1.25, c.dim);
+                }
+            })
+        }
         Island::Search if ctx.w < WIDE => return f.add(H, |ui, r| ui.p.icon(g::SEARCH, r, 16.0, c.text)),
         Island::Search => {
-            f.gap(13.0);
-            f.icon(g::SEARCH, 15.0, c.text);
-            f.gap(9.0);
             let words = tr("Type to search");
             let w = f.sh.measure(words, 13.0, 400, None).0.ceil() + 1.0;
-            return f.add(w.max(122.0) + 13.0, |ui, r| ui.text(words, r, 13.0, 400, c.dim));
+            f.gap(13.0);
+            f.icon(g::SEARCH, 15.0, c.text);
+            f.x = GLASS;
+            f.add(w.max(160.0), |ui, r| {
+                if st.finding == Some(ctx.monitor) {
+                    ui.edit(r, Field::Search, words, 13.0);
+                } else {
+                    ui.text(words, r, 13.0, 400, c.dim);
+                }
+            });
+            return f.gap(13.0);
         }
         Island::Status => {
             f.gap(6.0);
@@ -422,45 +442,13 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             }
         }
         Island::Network => {
-            for (glyph, v) in [('↓', st.stats.down), ('↑', st.stats.up)] {
-                f.text(&glyph.to_string(), 13.0, 600, c.accent);
-                f.gap(4.0);
+            for (up, v) in [(false, st.stats.down), (true, st.stats.up)] {
+                // Lit only while something goes through.
+                let col = if v >= 1024.0 { c.accent } else { c.dim };
+                f.add(12.0, |ui, r| ui.p.arrow(r.cx(), r.cy(), 2.5, up, col));
+                f.gap(6.0);
                 f.sized(&speed(v), "88.8 MB/s", 12.5, 400, c.text);
-                f.gap(if glyph == '↓' { 8.0 } else { 0.0 });
-            }
-        }
-        Island::Ai => {
-            let mut any = false;
-            let cfg = &st.cfg.ai;
-            if cfg.detail == Detail::Rings && on_bar(st).next().is_some() {
-                // One small thing, quiet until a limit is nearly used up. The rest is a click away.
-                f.x = (f.h - 24.0) / 2.0;
-                f.add(24.0, |ui, r| {
-                    for (i, (_, w)) in on_bar(st).take(3).enumerate() {
-                        let v = w.used / 100.0;
-                        ui.p.ring(r.cx(), r.cy(), 10.6 - 3.7 * i as f32, 2.3, cfg.shown(v), if v > 0.8 { load_color(&c, v) } else { c.dim }, load_track(&c, v));
-                    }
-                });
-                f.x += (f.h - 24.0) / 2.0;
-                return;
-            }
-            for (p, w) in on_bar(st) {
-                let v = w.used / 100.0;
-                let shown = cfg.shown(v);
-                f.gap(if any { 12.0 } else { 0.0 });
-                any = true;
-                f.add(20.0, |ui, r| dial(ui.p, &c, r.cx(), r.cy(), 8.8, 2.4, shown, v));
-                f.gap(7.0);
-                if cfg.detail == Detail::Names {
-                    f.text(&p.name, 12.5, 400, c.dim);
-                    f.gap(5.0);
-                }
-                f.figure(&percent(shown), "88%");
-            }
-            if !any {
-                f.icon(g::BOLT, 14.0, c.dim);
-                f.gap(7.0);
-                f.text(tr("AI limits"), 12.5, 400, c.dim);
+                f.gap(if up { 0.0 } else { 8.0 });
             }
         }
         Island::Github => {
@@ -629,14 +617,40 @@ fn music(f: &mut Flow, st: &State) {
     });
     f.gap(14.0);
     f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 16.0), music_color(st))));
-    f.gap(8.0);
-    f.add(30.0, |ui, r| {
-        let (glyph, label) = if t.playing { (g::PAUSE, tr("Pause")) } else { (g::PLAY, tr("Play")) };
-        ui.icon_button(r.center(30.0, 30.0), glyph, label, Act::Media(smooth_platform::media::Cmd::Toggle)).glow = Some(INNER);
-    });
-    f.gap(6.0);
+    f.gap(14.0);
 }
 
+/// How long it still runs, on its island or in the pill.
+fn timer(f: &mut Flow, st: &State) {
+    let c = f.c;
+    let Some(t) = &st.timer else { return };
+    let left = t.left().as_secs_f32();
+    f.gap(10.0);
+    f.add(28.0, |ui, r| {
+        ui.p.ring(r.cx(), r.cy(), 12.5, 2.6, left / t.total.max(1) as f32, c.accent, c.track);
+        ui.p.icon(if t.focus { g::FOCUS } else { g::TIMER }, r, 11.0, c.dim);
+    });
+    f.gap(10.0);
+    f.figure(&countdown(left.ceil() as i64), &countdown(t.total));
+    f.gap(8.0);
+    f.beside(
+        if t.paused.is_some() {
+            tr("Paused")
+        } else if t.focus {
+            tr("Focus")
+        } else {
+            tr("Timer")
+        },
+        "",
+    );
+    f.gap(10.0);
+    f.add(30.0, |ui, r| {
+        let r = r.center(30.0, 30.0);
+        let (gl, l) = if t.paused.is_some() { (g::PLAY, tr("Resume")) } else { (g::PAUSE, tr("Pause")) };
+        ui.icon_button(r, gl, l, Act::TimerPause).glow = Some(INNER);
+    });
+    f.gap(8.0);
+}
 fn pill(f: &mut Flow, st: &State) {
     let c = f.c;
     match st.pill() {
@@ -668,35 +682,7 @@ fn pill(f: &mut Flow, st: &State) {
             f.gap(18.0);
         }
         Pill::Media => music(f, st),
-        Pill::Timer => {
-            let Some(t) = &st.timer else { return };
-            let left = t.left().as_secs_f32();
-            f.gap(10.0);
-            f.add(28.0, |ui, r| {
-                ui.p.ring(r.cx(), r.cy(), 12.5, 2.6, left / t.total.max(1) as f32, c.accent, c.track);
-                ui.p.icon(if t.focus { g::FOCUS } else { g::TIMER }, r, 11.0, c.dim);
-            });
-            f.gap(10.0);
-            f.figure(&countdown(left.ceil() as i64), &countdown(t.total));
-            f.gap(8.0);
-            f.beside(
-                if t.paused.is_some() {
-                    tr("Paused")
-                } else if t.focus {
-                    tr("Focus")
-                } else {
-                    tr("Timer")
-                },
-                "",
-            );
-            f.gap(10.0);
-            f.add(30.0, |ui, r| {
-                let r = r.center(30.0, 30.0);
-                let (gl, l) = if t.paused.is_some() { (g::PLAY, tr("Resume")) } else { (g::PAUSE, tr("Pause")) };
-                ui.icon_button(r, gl, l, Act::TimerPause).glow = Some(INNER);
-            });
-            f.gap(8.0);
-        }
+        Pill::Timer => timer(f, st),
         Pill::Toast => {
             let Some(Toast { note: n, .. }) = &st.toast else { return };
             f.gap(16.0);
@@ -806,7 +792,6 @@ pub fn code(ui: &mut Ui) {
     let mut x = row.cx() - total / 2.0;
     for (i, ch) in k.digits.chars().enumerate() {
         let r = rect(x, row.y, w, row.h);
-        ui.p.fill(r, 13.0, if k.copied { c.good.alpha(0.22) } else { c.card });
         ui.center(&ch.to_string(), r, 28.0, 600, if k.copied { c.good } else { c.text });
         x += w + if i + 1 == half { mid } else { gap };
     }

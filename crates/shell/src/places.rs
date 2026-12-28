@@ -1,4 +1,4 @@
-//! Places that are nowhere: a city of neon and a turtle that carries a village. For the wallpaper.
+//! Places that are nowhere: a bridge, a city of neon and a turtle that carries a village. For the wallpaper.
 //!
 //! As in `sights`, `x` goes from the middle and `y` up, in the dots of a screen that is 160 high. What never moves is worked out once.
 use crate::sights::line;
@@ -74,11 +74,188 @@ pub fn draw(scene: Scene, g: &mut Grid, base: &mut Vec<u8>, t: f32) {
             Scene::Cyberpunk => streets,
             _ => |_, _| 0,
         };
+        let far = s.mid / s.k;
+        let still = |x, y| if scene == Scene::Bridge { span(x, y, far) } else { still(x, y) };
         *base = (0..g.w * g.h).map(|i| s.at(i % g.w, i / g.w)).map(|(x, y)| still(x, y)).collect();
     }
     match scene {
+        Scene::Bridge => bridge(g, &s, base, t),
         Scene::Cyberpunk => city(g, &s, base, t),
         _ => turtle(g, &s, t),
+    }
+}
+
+// ---- The bridge
+
+/// It is as wide as there is room: on two screens a tower stands on each, and the road goes from one to the other.
+const SEA: f32 = 36.0;
+const ROAD: f32 = 66.0;
+const PEAK: f32 = 133.0;
+
+/// How high the big cable hangs, this far from the middle. The towers are at `tower`.
+fn cable(x: f32, tower: f32) -> f32 {
+    let x = x.abs();
+    if x < tower {
+        ROAD + 6.0 + (PEAK - ROAD - 6.0) * (x / tower).powi(2)
+    } else {
+        let f = ((x - tower) / tower).min(1.0);
+        PEAK - (PEAK - ROAD) * (1.32 * f - 0.32 * f * f)
+    }
+}
+
+/// What does not move. `far` is where the picture ends on both sides.
+fn span(x: f32, y: f32, far: f32) -> u8 {
+    let tower = (far * 0.5).round();
+    let m = x.abs() - tower;
+    // The towers: two legs that get thinner, held together above the road.
+    if y > SEA - 1.0 && y < PEAK + 3.0 {
+        let (out, thick) = match y {
+            y if y < ROAD => (10.0, 5.0),
+            y if y < 96.0 => (9.0, 4.0),
+            y if y < 122.0 => (8.0, 3.4),
+            _ => (7.0, 3.0),
+        };
+        if m.abs() < out && m.abs() > out - thick {
+            return HOT | if m * x.signum() < 0.0 { 14 } else { 9 };
+        }
+        let beam = [(88.0, 97.0), (110.0, 117.0), (126.0, 133.0)].iter().any(|b| (b.0..b.1).contains(&y));
+        if beam && m.abs() < out {
+            return HOT | if (y as i32) % 3 == 0 { 7 } else { 11 };
+        }
+        if y < ROAD - 8.0 && m.abs() < out && ((m + y * 0.9).rem_euclid(14.0) < 1.3 || (m - y * 0.9).rem_euclid(14.0) < 1.3) {
+            return HOT | 7;
+        }
+    }
+    // What they stand on.
+    if (SEA - 1.0..SEA + 5.0).contains(&y) && m.abs() < 15.0 {
+        return if y > SEA + 3.5 { 9 } else { 5 };
+    }
+    // The road, and what makes it stiff.
+    let d = y - ROAD;
+    if (-1.0..1.0).contains(&d) {
+        return HOT | 13;
+    }
+    if (-7.5..-6.5).contains(&d) {
+        return HOT | 9;
+    }
+    if (-6.5..-1.0).contains(&d) {
+        let z = (x + 1200.0).rem_euclid(12.0);
+        return if ((z - 6.0).abs() - (d + 7.0)).abs() < 0.8 { HOT | 7 } else { 0 };
+    }
+    let top = cable(x, tower);
+    if d > 0.0 {
+        let slope = (cable(x + 0.5, tower) - cable(x - 0.5, tower)).abs();
+        if (y - top).abs() < 0.8 + slope * 0.45 {
+            return HOT | TOP;
+        }
+        if y < top && (x + 1200.0).rem_euclid(7.0) < 1.0 {
+            return HOT | 5;
+        }
+    }
+    // The other side, with its lights.
+    let hill = |seed: u32, wide: f32| noise(x / wide + 300.0, 0.0, 4096, seed) * 0.7 + noise(x / wide * 3.1 + 300.0, 0.0, 4096, seed + 1) * 0.3;
+    let edge = (x.abs() / far).powi(2);
+    if y > SEA {
+        let near = SEA + 2.0 + 13.0 * hill(141, 40.0) + 12.0 * edge;
+        if y < near {
+            let (gx, gy) = ((x + 2000.0) as usize, y as usize);
+            let lamp = y < SEA + 9.0 && chance(gx, gy, 143) > 0.93;
+            return if lamp { 9 } else { 2 };
+        }
+        if y < SEA + 14.0 + 26.0 * hill(145, 75.0) + 16.0 * edge {
+            return 1;
+        }
+    }
+    0
+}
+
+/// A ship that takes minutes to pass, with its bow to the right. `x` goes from its middle and `y` up from the water.
+fn ship(x: f32, y: f32) -> Option<u8> {
+    if y < 6.0 {
+        let (stern, bow) = (-33.0 - y * 0.2, 30.0 + y * 1.1);
+        return (x > stern && x < bow).then_some(if y > 4.8 { 12 } else { 4 });
+    }
+    if (-31.0..-22.0).contains(&x) && y < 19.0 {
+        let pane = (y.rem_euclid(4.0) < 1.6) && (x + 40.0).rem_euclid(3.0) < 1.8 && y > 8.0;
+        return Some(if pane { TOP } else { 6 });
+    }
+    if (-28.0..-26.0).contains(&x) && y < 23.0 {
+        return Some(8);
+    }
+    // Boxes, higher in the middle.
+    let n = ((x + 20.0) / 7.0).floor();
+    if (0.0..6.0).contains(&n) {
+        let high = 1.0 + (chance(n as usize, 3, 151) * 2.99).floor();
+        let (bx, by) = ((x + 20.0).rem_euclid(7.0), y - 6.0);
+        if by < high * 4.0 && bx < 6.2 && by.rem_euclid(4.0) < 3.2 {
+            return Some([3, 5, 8, HOT | 6][(chance(n as usize, (by / 4.0) as usize, 152) * 3.99) as usize]);
+        }
+    }
+    None
+}
+
+fn bridge(g: &mut Grid, s: &Space, base: &[u8], t: f32) {
+    let far = s.mid / s.k;
+    let tower = (far * 0.5).round();
+    let moon = (-tower * 0.42, 113.0, 15.0);
+    let w = g.w;
+    g.each(|gx, gy| {
+        let v = base[gy * w + gx];
+        let (x, y) = s.at(gx, gy);
+        if v > 1 || y < SEA {
+            return v;
+        }
+        let (dx, dy) = ((x - moon.0) / moon.2, (y - moon.1) / moon.2);
+        let d = dx.hypot(dy);
+        if d < 1.0 {
+            let sea = noise(dx * 1.7 + 40.3, dy * 1.7 + 0.4, 4096, 147) * 0.6 + noise(dx * 4.3 + 40.0, dy * 4.3, 4096, 148) * 0.4;
+            return level(0.8 - 0.22 * d * d - ((sea - 0.44) * 2.4).clamp(0.0, 0.34));
+        }
+        if v > 0 {
+            return v;
+        }
+        star(gx, gy, t).max(level(0.13 * (1.7 - d)))
+    });
+    // Both lamps on the towers go on and off together.
+    let lamp = level(0.35 + 0.65 * (t * 1.6).sin().max(0.0));
+    for side in [-1.0, 1.0] {
+        s.part(g, (side * tower - 1.5, side * tower + 1.5), (PEAK + 3.0, PEAK + 6.0), |_, _| Some(lamp));
+    }
+    // Lamps along the road, and what drives there from one end to the other.
+    let mut x = -(far / 28.0).floor() * 28.0 + 14.0;
+    while x < far {
+        s.dot(g, x, ROAD + 7.0, 13);
+        x += 28.0;
+    }
+    let long = 2.0 * far + 40.0;
+    let cars = (long / 26.0) as usize;
+    for i in 0..cars * 2 {
+        let right = i % 2 == 0;
+        // Those in one direction keep their distance.
+        let at = (i / 2) as f32 / cars as f32 * long + chance(i, 1, 153) * 13.0 + t * if right { 11.0 } else { 9.0 };
+        let x = (at.rem_euclid(long) - long / 2.0) * if right { 1.0 } else { -1.0 };
+        let y = ROAD + if right { 1.0 } else { 3.4 };
+        let size = if chance(i, 2, 153) > 0.82 { 8.0 } else { 4.0 };
+        s.part(g, (x - size / 2.0, x + size / 2.0), (y, y + 2.0), |px, _| {
+            let front = (px - x) * if right { 1.0 } else { -1.0 } + size / 2.0;
+            Some(if front > size - 1.2 { TOP } else { 6 })
+        });
+    }
+    let way = 2.0 * far + 140.0;
+    let sail = (t * 2.6 + way * 0.42).rem_euclid(way) - way / 2.0;
+    s.part(g, (sail - 42.0, sail + 42.0), (SEA - 1.0, SEA + 25.0), |x, y| ship(x - sail, y - SEA + 1.0));
+    mirror(g, s, SEA, 3.0, 0.62, t, |_, _| true);
+    // Fog comes in low, behind the bridge.
+    for gy in 0..g.h {
+        for gx in 0..w {
+            let ((x, y), i) = (s.at(gx, gy), gy * w + gx);
+            let mid = 1.0 - ((y - SEA - 11.0) / 20.0).abs();
+            if mid <= 0.0 || g.cells[i] & HOT != 0 {
+                continue;
+            }
+            let f = noise(x * 0.016 - t * 0.05 + 500.0, y * 0.05, 4096, 155) * 0.6 + noise(x * 0.05 - t * 0.11 + 500.0, y * 0.16 + t * 0.02, 4096, 156) * 0.4;
+            g.cells[i] = g.cells[i].max(level(((f - 0.4) * 1.5 * mid).clamp(0.0, 0.36)));
+        }
     }
 }
 
