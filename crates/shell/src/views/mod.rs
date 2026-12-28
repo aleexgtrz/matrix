@@ -35,7 +35,6 @@ pub mod topic {
     pub const LIMITS: u32 = 1 << 15;
     pub const GITHUB: u32 = 1 << 16;
     pub const SCREEN: u32 = 1 << 17;
-    pub const WALL: u32 = 1 << 18;
     pub const EDIT: u32 = 1 << 19;
     pub const PRIVACY: u32 = 1 << 20;
     pub const PILL: u32 = 1 << 21;
@@ -84,7 +83,6 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Ai) | What::Widget(I::Ai) => LIMITS | CLOCK,
         What::Island(I::Github) | What::Widget(I::Github) => GITHUB,
         What::Island(I::ScreenTime) | What::Widget(I::ScreenTime) => SCREEN | ICONS | VIEW,
-        What::Island(I::Wallpaper) | What::Widget(I::Wallpaper) => WALL | ICONS,
         What::Widget(_) => VIEW,
         What::Home => MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE,
         What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,

@@ -15,7 +15,6 @@ programa es suyo; aquí cambia sobre todo el aspecto. Todo lo que sabe hacer est
 - Anillos, barras de progreso, gráficas y nivel de la música hechos de puntos.
 - Paleta de grafito que no depende del fondo de pantalla. El acento es `#ff3d14` y se cambia en *Configuración → Apariencia*.
 - Iconos de aplicaciones y del tiempo sin color. Los de aplicaciones se pueden devolver a su color en el mismo sitio.
-- Cada panel de la barra lleva el número de su posición.
 - La música tiene su propio elemento en la barra, con su panel. El saludo ya no está: el panel de inicio se abre desde el reloj.
 - Un campo de búsqueda para la barra, como el de Windows. Viene apagado y se enciende en *Configuración → Barra*.
 - Todos los elementos de la barra miden lo mismo. El volumen y los avisos salen junto a ella, sin mover nada.

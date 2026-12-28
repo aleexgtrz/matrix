@@ -1173,11 +1173,7 @@ impl App {
                     self.look();
                     self.restyle();
                 }
-                self.dirty |= topic::WALL;
-            }
-            Msg::Wallpapers(v) => {
-                st.wallpapers = v;
-                self.dirty |= topic::WALL;
+                self.dirty |= topic::VIEW;
             }
             Msg::ChosenIcon(id, path) => self.set(move |c| {
                 c.bar.icons.insert(id.clone(), path.clone());
@@ -1763,7 +1759,6 @@ impl App {
                 }
             }
             What::Update if self.st.update.release.is_none() => self.look_for_update(),
-            What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
             What::Widget(Island::ScreenTime) => {
                 self.st.screen_day = 0;

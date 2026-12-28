@@ -169,7 +169,6 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Ai => w("AI limits"),
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
-        Island::Wallpaper => w("Wallpaper"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
         Island::Search => Some((tr("Search apps, files and the web").into(), Act::Toggle(What::Start))),
         Island::Status | Island::Apps | Island::Tray => None,
@@ -483,18 +482,6 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             }
             f.gap(5.0);
             f.figure(&span(st.screen.total(day)), "");
-        }
-        Island::Wallpaper => {
-            f.x = 5.0;
-            f.add(74.0, |ui, r| {
-                let r = r.inset(0.0, 5.0);
-                match &st.wallpaper {
-                    Some(b) => ui.p.image(b, r, 8.0, 1.0),
-                    None => ui.p.fill(r, 8.0, c.track),
-                }
-            });
-            f.gap(5.0);
-            return;
         }
         _ => {}
     }

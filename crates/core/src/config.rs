@@ -108,7 +108,6 @@ pub enum Island {
     Ai,
     Github,
     ScreenTime,
-    Wallpaper,
     Tray,
     ShowDesktop,
     /// A field that opens the search, as on the taskbar of Windows.
@@ -129,7 +128,6 @@ impl Island {
         Island::Ai,
         Island::Github,
         Island::ScreenTime,
-        Island::Wallpaper,
         Island::Tray,
         Island::ShowDesktop,
     ];
@@ -461,11 +459,14 @@ impl Config {
             }
             // Drop the keys that do not parse, keep the rest.
             let mut good = toml::Table::new();
+            let fits = |key: &str, val: toml::Value| toml::Value::Table([(key.to_string(), val)].into_iter().collect()).try_into::<T>().is_ok();
             for (key, val) in v.as_table().into_iter().flatten() {
-                let mut one = toml::Table::new();
-                one.insert(key.clone(), val.clone());
-                if toml::Value::Table(one).try_into::<T>().is_ok() {
+                if fits(key, val.clone()) {
                     good.insert(key.clone(), val.clone());
+                } else if let Some(list) = val.as_array() {
+                    // An island that is gone must not take the order of the others with it.
+                    let some: Vec<_> = list.iter().filter(|x| fits(key, vec![(*x).clone()].into())).cloned().collect();
+                    good.insert(key.clone(), some.into());
                 }
             }
             toml::Value::Table(good).try_into().unwrap_or_default()
@@ -534,6 +535,13 @@ mod tests {
         let saved = Config::parse(&toml::to_string_pretty(&c).unwrap());
         assert!(saved.bar.middle_click_closes);
         assert!(!saved.bar.magnify);
+    }
+
+    #[test]
+    fn an_island_that_is_gone_leaves_the_others_in_order() {
+        let c = Config::parse("[bar]\norder = [\"pill\", \"tray\", \"wallpaper\", \"apps\", \"status\"]\nlabels = true");
+        assert_eq!(c.bar.order, [Island::Pill, Island::Tray, Island::Apps, Island::Status]);
+        assert_eq!(Config::parse("[bar]\norder = 7").bar.order, Bar::default().order);
     }
 
     #[test]

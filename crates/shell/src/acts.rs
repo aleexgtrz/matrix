@@ -11,7 +11,7 @@ use smooth_core::removal::Remove;
 use smooth_core::stash::StashKind;
 use smooth_core::store::{OwnEvent, Todo};
 use smooth_core::{quickadd, Rect};
-use smooth_platform::{apps, audio, clipboard, media, net, notify, power, taskbar, tray, util, wallpaper, wins};
+use smooth_platform::{apps, audio, clipboard, media, net, notify, power, taskbar, tray, util, wins};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::RECT;
 
@@ -341,12 +341,6 @@ impl App {
             }
             Act::TrayMenu(i) => self.tray_icon(i, at, tray::Click::Right),
 
-            Act::Wallpaper(p) => {
-                self.set(|c| c.look.set_scene(None, smooth_core::config::Scene::Off));
-                util::thread("set wallpaper", move || {
-                    wallpaper::set(&p);
-                });
-            }
             Act::WallOn(screen) => {
                 self.st.wall_on = screen;
                 self.dirty |= topic::VIEW;

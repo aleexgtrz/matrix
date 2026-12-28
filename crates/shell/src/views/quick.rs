@@ -106,7 +106,7 @@ fn head(ui: &mut Ui, a: &mut Rect, title: &str, switch: Option<(bool, Act)>) {
 #[allow(clippy::too_many_arguments)]
 fn wide(ui: &mut Ui, r: Rect, glyph: char, title: &str, sub: &str, on: bool, act: Act, more: Option<Act>) {
     let c = ui.c;
-    ui.p.fill(r, 12.0, if on { c.raised } else { c.card });
+    ui.p.fill(r, 12.0, c.card);
     let s = ui.spot(r, &format!("{title}: {sub}"), 12.0, act);
     s.role = Role::Toggle(on);
     let mut a = r.inset(11.0, 0.0);

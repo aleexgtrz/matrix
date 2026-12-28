@@ -221,7 +221,6 @@ pub enum Act {
     Plan(u128),
     Tray(usize),
     TrayMenu(usize),
-    Wallpaper(String),
     /// Which screen the wallpapers in the settings are chosen for; `None` for all.
     WallOn(Option<String>),
     ScreenDay(i64),
@@ -416,7 +415,6 @@ pub struct State {
     pub github: Vec<(Date, u8, u32)>,
     pub update: Update,
     pub wallpaper: Option<Rc<Bitmap>>,
-    pub wallpapers: Vec<String>,
     /// Every screen there is, and the one a wallpaper is chosen for.
     pub displays: Vec<os::util::Monitor>,
     pub wall_on: Option<String>,
@@ -506,7 +504,6 @@ impl State {
             github: vec![],
             update: Update::default(),
             wallpaper: None,
-            wallpapers: vec![],
             displays: vec![],
             wall_on: None,
             scenes: Default::default(),
