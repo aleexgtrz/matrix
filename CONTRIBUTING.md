@@ -1,7 +1,7 @@
-# Changing Smooth
+# Changing Matrix
 
 Start with [docs/DESIGN.md](docs/DESIGN.md); it is short and says which rules must hold.
-Questions about the code are welcome in `#development` on [Discord](https://discord.gg/ypYdthMUR6); bugs and changes belong here on GitHub.
+Bugs and changes belong here on GitHub.
 
 ## Building
 
@@ -55,14 +55,22 @@ The command names the texts that were cut.
 2. Set the same version in `Cargo.toml`, and run `cargo check` so that `Cargo.lock` follows.
 3. Commit, then `git tag vx.y.z` and `git push origin main vx.y.z`.
 
-[The workflow](.github/workflows/release.yml) compares the three, tests, builds, publishes and tells the Discord server. Every copy of Smooth offers the new version within six hours,
+[The workflow](.github/workflows/release.yml) compares the three, tests, builds and publishes. Every copy of Matrix offers the new version within six hours,
 so try the build before the tag. To take a release back, delete it on GitHub and publish a higher number: nobody goes back to a lower one.
 
 ## Reporting a problem
 
-Say which build of Windows you have (`winver`), how many screens and at what scaling, and whether it also happens with `--try`. If Smooth ended by itself,
+Say which build of Windows you have (`winver`), how many screens and at what scaling, and whether it also happens with `--try`. If Matrix ended by itself,
 add `%LOCALAPPDATA%\Matrix\crash.txt`.
 
 ## Licence
 
 Contributions to `motion`, `shapes` and `compose` are under MIT or Apache-2.0, at the choice of whoever uses them; everything else is under GPL-3.0.
+
+## Bringing in what is new in Smooth
+
+```
+git remote add upstream https://github.com/fursonek/smooth
+git fetch upstream
+git merge upstream/main
+```

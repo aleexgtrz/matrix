@@ -6,22 +6,19 @@ Una barra y unos paneles para Windows 11, dibujados con puntos: tarjetas de graf
 ![La barra](docs/images/barra.png)
 ![Los fondos animados](docs/images/fondos.png)
 
-**Matrix es una versión modificada de [Smooth](https://github.com/fursonek/smooth), de fursonek y sus colaboradores.** El
-programa es suyo; aquí cambia sobre todo el aspecto. Todo lo que sabe hacer está en su [guía original](docs/SMOOTH.md).
-
-## Qué cambia
+## Qué tiene
 
 - Alfabeto de puntos propio (5×7, con acentos) para horas, cifras y títulos. El resto va en Cascadia Mono.
 - Anillos, barras de progreso, gráficas y nivel de la música hechos de puntos.
-- Paleta de grafito que no depende del fondo de pantalla. El acento es `#ff3d14` y se cambia en *Configuración → Apariencia*.
+- Paleta de grafito que no depende del fondo de pantalla. El acento es `#ff3d14` y se cambia en *Ajustes → Apariencia*.
 - Iconos de aplicaciones y del tiempo sin color. Los de aplicaciones se pueden devolver a su color en el mismo sitio.
-- La música tiene su propio elemento en la barra, con su panel. El saludo ya no está: el panel de inicio se abre desde el reloj.
-- Un campo de búsqueda para la barra, como el de Windows. Viene apagado y se enciende en *Configuración → Barra*.
+- La música tiene su propio elemento en la barra, con su panel. El panel de inicio se abre desde el reloj.
+- Un campo de búsqueda para la barra, como el de Windows. Viene apagado y se enciende en *Ajustes → Barra*.
 - Todos los elementos de la barra miden lo mismo. El volumen y los avisos salen junto a ella, sin mover nada.
-- Diecisiete fondos de escritorio animados hechos de puntos, en *Configuración → Fondo de pantalla*: un saludo con tu nombre que cambia
+- Diecisiete fondos de escritorio animados hechos de puntos, en *Ajustes → Fondo de pantalla*: un saludo con tu nombre que cambia
   con la hora y el idioma, reloj, despertador, tocadiscos (gira con tu música), año, olas, lluvia, la Tierra (con tu país resaltado), la Luna, Marte, la Sagrada Familia, la torre Eiffel, el monte Fuji, una ciudad cyberpunk, una tortuga gigante que camina con un pueblo encima, una ventana con el tiempo de tu ciudad y relieve. Cada pantalla puede tener el suyo. Se paran cuando una ventana los tapa.
-- Interfaz también en catalán.
-- Nombre, icono y carpeta de datos propios (`%LOCALAPPDATA%\Matrix`). Las actualizaciones vienen apagadas.
+- Interfaz en 17 idiomas, también en catalán.
+- Tus datos se quedan en `%LOCALAPPDATA%\Matrix`. Las actualizaciones vienen apagadas.
 
 ## Probarlo
 
@@ -32,19 +29,10 @@ cargo build -p smooth-shell --profile fast
 target\fast\matrix.exe --try
 ```
 
-`--try` lo abre junto a la barra de Windows sin cambiar nada; `--quit` lo cierra. No conviene tener Smooth y Matrix abiertos a la
-vez como barra principal: los dos ocultan la de Windows.
+`--try` lo abre junto a la barra de Windows sin cambiar nada; `--quit` lo cierra.
 
 Para ver una pantalla sin abrir el programa: `matrix.exe --render home salida.png es`; un fondo es `wall-greeting`, `wall-earth`…
 
-## Traer novedades de Smooth
-
-```powershell
-git remote add upstream https://github.com/fursonek/smooth
-git fetch upstream
-git merge upstream/main
-```
-
 ## Licencia
 
-GPL-3.0, como el original: ver [LICENSE](LICENSE). Modificado desde Smooth 0.6.0 en diciembre de 2026.
+GPL-3.0: ver [LICENSE](LICENSE). Basado en [Smooth](https://github.com/fursonek/smooth) 0.6.0, de fursonek y colaboradores, y modificado desde diciembre de 2026.

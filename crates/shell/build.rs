@@ -9,7 +9,7 @@ fn main() {
         .set("CompanyName", "Matrix contributors")
         .set("OriginalFilename", "matrix.exe")
         .set("InternalName", "matrix")
-        .set("LegalCopyright", "Matrix contributors, GPL-3.0");
+        .set("LegalCopyright", "© 2026 Smooth contributors, © 2026 Matrix contributors. GPL-3.0");
     if let Err(e) = r.compile() {
         // The program works without it, for those who build without the resource compiler.
         println!("cargo:warning=no icon: {e}");
