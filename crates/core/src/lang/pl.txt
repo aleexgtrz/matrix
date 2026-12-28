@@ -568,5 +568,5 @@ Turtle = Żółw
 Window = Okno
 Contours = Poziomice
 They stand still while a window covers them and in battery saver, so they cost next to nothing. = Stoją w miejscu, gdy zasłania je okno i podczas oszczędzania baterii, więc prawie nic nie kosztują.
-Alarm clock = Budzik
+Analogue clock = Zegar wskazówkowy
 Record player = Gramofon

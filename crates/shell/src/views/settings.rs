@@ -541,7 +541,7 @@ pub fn scene_name(s: Scene) -> &'static str {
         Scene::Off => tr("Like Windows"),
         Scene::Greeting => tr("Greeting"),
         Scene::Clock => tr("Clock"),
-        Scene::Alarm => tr("Alarm clock"),
+        Scene::Dial => tr("Analogue clock"),
         Scene::Record => tr("Record player"),
         Scene::Year => tr("Year"),
         Scene::Waves => tr("Waves"),

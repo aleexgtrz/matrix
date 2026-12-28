@@ -571,5 +571,5 @@ Turtle = Kaplumbağa
 Window = Pencere
 Contours = Eş yükselti
 They stand still while a window covers them and in battery saver, so they cost next to nothing. = Bir pencere üstlerini örttüğünde ve pil tasarrufunda dururlar, bu yüzden neredeyse hiçbir şey harcamazlar.
-Alarm clock = Çalar saat
+Analogue clock = Analog saat
 Record player = Pikap

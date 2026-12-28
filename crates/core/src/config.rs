@@ -6,11 +6,11 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 macro_rules! choice {
-    ($(#[$m:meta])* $n:ident { $($v:ident),+ }) => {
+    ($(#[$m:meta])* $n:ident { $($(#[$a:meta])* $v:ident),+ }) => {
         $(#[$m])*
         #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
         #[serde(rename_all = "kebab-case")]
-        pub enum $n { #[default] $($v),+ }
+        pub enum $n { #[default] $($(#[$a])* $v),+ }
         impl $n { pub const ALL: &'static [$n] = &[$($n::$v),+]; }
     };
 }
@@ -52,7 +52,7 @@ choice!(
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(
     /// What moves behind the icons of the desktop. `Off`: the wallpaper of Windows.
-    Scene { Off, Greeting, Clock, Alarm, Record, Year, Waves, Rain, Earth, Moon, Mars, Sagrada, Fuji, Cyberpunk, Turtle, Window, Contours }
+    Scene { Off, Greeting, Clock, #[serde(alias = "alarm")] Dial, Record, Year, Waves, Rain, Earth, Moon, Mars, Sagrada, Fuji, Cyberpunk, Turtle, Window, Contours }
 );
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
@@ -542,6 +542,12 @@ mod tests {
         let c = Config::parse("[bar]\norder = [\"pill\", \"tray\", \"wallpaper\", \"apps\", \"status\"]\nlabels = true");
         assert_eq!(c.bar.order, [Island::Pill, Island::Tray, Island::Apps, Island::Status]);
         assert_eq!(Config::parse("[bar]\norder = 7").bar.order, Bar::default().order);
+    }
+
+    #[test]
+    fn the_alarm_clock_became_the_dial() {
+        let c = Config::parse("[look]\nscene = \"alarm\"\n[look.scenes]\nA = \"alarm\"\nB = \"mars\"");
+        assert_eq!(["A", "B", "C"].map(|s| c.look.scene_on(s)), [Scene::Dial, Scene::Mars, Scene::Dial]);
     }
 
     #[test]

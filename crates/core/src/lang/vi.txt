@@ -572,5 +572,5 @@ Turtle = Rùa
 Window = Cửa sổ
 Contours = Đường đồng mức
 They stand still while a window covers them and in battery saver, so they cost next to nothing. = Chúng đứng yên khi bị cửa sổ che và khi tiết kiệm pin, nên gần như không tốn tài nguyên.
-Alarm clock = Đồng hồ báo thức
+Analogue clock = Đồng hồ kim
 Record player = Máy hát đĩa

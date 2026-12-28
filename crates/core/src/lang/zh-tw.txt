@@ -571,5 +571,5 @@ Turtle = 巨龜
 Window = 窗戶
 Contours = 等高線
 They stand still while a window covers them and in battery saver, so they cost next to nothing. = 被視窗遮住或開啟省電模式時會靜止，因此幾乎不耗資源。
-Alarm clock = 鬧鐘
+Analogue clock = 指針時鐘
 Record player = 唱盤

@@ -172,7 +172,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "switcher" => What::Switcher,
         "preview" => {
-            (st.trial, st.wall_page) = (Some(smooth_core::config::Scene::Alarm), 0);
+            (st.trial, st.wall_page) = (Some(smooth_core::config::Scene::Dial), 0);
             What::Walls
         }
         "windows" => What::Windows("Notes".into()),

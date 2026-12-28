@@ -569,5 +569,5 @@ Turtle = Schildkröte
 Window = Fenster
 Contours = Höhenlinien
 They stand still while a window covers them and in battery saver, so they cost next to nothing. = Sie stehen still, solange ein Fenster sie verdeckt oder Energie gespart wird, und verbrauchen daher fast nichts.
-Alarm clock = Wecker
+Analogue clock = Zeigeruhr
 Record player = Plattenspieler

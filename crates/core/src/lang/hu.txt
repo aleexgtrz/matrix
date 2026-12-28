@@ -569,5 +569,5 @@ Turtle = Teknős
 Window = Ablak
 Contours = Szintvonalak
 They stand still while a window covers them and in battery saver, so they cost next to nothing. = Megállnak, amíg egy ablak eltakarja őket, és akkumulátorkímélő módban is, így szinte semmit sem fogyasztanak.
-Alarm clock = Ébresztőóra
+Analogue clock = Mutatós óra
 Record player = Lemezjátszó

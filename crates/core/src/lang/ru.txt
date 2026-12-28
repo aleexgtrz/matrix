@@ -568,5 +568,5 @@ Turtle = Черепаха
 Window = Окно
 Contours = Рельеф
 They stand still while a window covers them and in battery saver, so they cost next to nothing. = Они замирают, когда их закрывает окно и в режиме экономии заряда, поэтому почти ничего не расходуют.
-Alarm clock = Будильник
+Analogue clock = Часы со стрелками
 Record player = Проигрыватель

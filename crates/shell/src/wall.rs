@@ -348,7 +348,6 @@ pub struct Show {
     said: Vec<String>,
     since: f32,
     drops: Vec<Drip>,
-    ringing: bool,
     /// Of the record: how far it has turned, how fast it is, where its arm is and whether any of it moves.
     turn: f32,
     speed: f32,
@@ -372,7 +371,6 @@ impl Show {
             said: vec![],
             since: 0.0,
             drops: vec![],
-            ringing: false,
             turn: 0.0,
             speed: 0.0,
             arm: 0.0,
@@ -397,7 +395,7 @@ impl Show {
         match self.scene {
             Scene::Year => 1000,
             Scene::Record if !self.busy && t - self.since > 1.5 => 400,
-            Scene::Alarm if !self.ringing => 200,
+            Scene::Dial => 200,
             // A new minute comes in with movement, the rest of it is only the seconds.
             Scene::Clock if t - self.since > 1.5 => 250,
             Scene::Greeting | Scene::Contours if t - self.since > 2.0 => 80,
@@ -425,7 +423,7 @@ impl Show {
             Scene::Off => {}
             Scene::Greeting => self.greeting(f, t),
             Scene::Clock => self.clock(f, t),
-            Scene::Alarm => self.alarm(f, t),
+            Scene::Dial => self.dial(f),
             Scene::Record => self.record(f, t),
             Scene::Year => self.year(f),
             Scene::Waves => self.waves(t),
@@ -529,95 +527,45 @@ impl Show {
         b.draw(&mut self.grid, (w - b.w * j) / 2, y + a.h * k + 20, j, |x, y| there(x, y).then_some(8));
     }
 
-    /// The one with two bells. It rings, without a sound, when an hour begins, and for a moment when it is new.
-    fn alarm(&mut self, f: &Facts, t: f32) {
+    /// The face of a clock and nothing around it.
+    fn dial(&mut self, f: &Facts) {
         if self.lines.is_empty() {
             self.lines = (1..=12).map(|n| Line::new(&n.to_string(), 16)).collect();
-            self.since = t;
         }
-        self.ringing = f.now.rem_euclid(3600) < 8 || t - self.since < 2.2;
         let (w, h) = (self.grid.w as f32, self.grid.h as f32);
-        let r = (h * 0.29).min(w * 0.3);
-        let swing = if self.ringing { (t * 38.0).sin() } else { 0.0 };
-        let (cx, cy) = (w / 2.0 + (swing * 1.4).round(), h * 0.55);
-        // From the middle of the face, which is one wide. A turn begins at the top.
-        let to = |turn: f32| (turn * std::f32::consts::TAU).sin_cos();
+        let r = w.min(h) * 0.44;
+        let (cx, cy) = (w / 2.0, h / 2.0);
+        // From the middle of the face. A turn begins at the top.
+        let to = |turn: f32, k: f32| {
+            let (sin, cos) = (turn * std::f32::consts::TAU).sin_cos();
+            (sin * k, -cos * k)
+        };
         let line = |x: f32, y: f32, (ax, ay): (f32, f32), (bx, by): (f32, f32)| {
             let (dx, dy) = (bx - ax, by - ay);
             let k = (((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
             (x - ax - dx * k).hypot(y - ay - dy * k)
         };
-        let ringing = self.ringing;
-        self.grid.each(|gx, gy| {
-            let (x, y) = ((gx as f32 + 0.5 - cx) / r, (gy as f32 + 0.5 - cy) / r);
-            // Both halves are the same but for the hammer.
-            let (m, d) = (x.abs(), x.hypot(y));
-            if d < 1.0 {
-                if d > 0.89 {
-                    // Metal, lit from the left above.
-                    return level(0.62 - 0.38 * (x + y) / d / 1.42);
-                }
-                return if d > 0.855 { 0 } else { 1 };
-            }
-            let (sin, cos) = to(0.108);
-            let (bx, by) = (m - sin * 1.13, y + cos * 1.13);
-            let out = bx * sin - by * cos;
-            if out > 0.0 && bx.hypot(by) < 0.43 {
-                let side = (bx * cos + by * sin) / 0.43 * x.signum();
-                let edge = if out < 0.05 { 0.25 } else { 0.0 };
-                return level(0.62 - 0.34 * side + edge);
-            }
-            let bell = |k: f32| (sin * k, -cos * k);
-            if line(m, y, bell(0.95), bell(1.13)) < 0.05 || line(m, y, bell(1.5), bell(1.6)) < 0.055 {
-                return 9;
-            }
-            // The hammer swings between the bells.
-            let head = (swing * 0.13, -1.3);
-            if line(x, y, (head.0 - 0.1, head.1), (head.0 + 0.1, head.1)) < 0.06 {
-                return HOT | TOP;
-            }
-            if line(x, y, (0.0, -0.98), head) < 0.026 {
-                return 10;
-            }
-            if y < -1.2 && ((m / 0.36).hypot((y + 1.2) / 0.42) - 1.0).abs() < 0.085 {
-                return 10;
-            }
-            let foot = |k: f32| (0.56 * k, 0.83 * k);
-            if line(m, y, foot(0.98), foot(1.2)) < 0.06 || (m - foot(1.24).0).hypot(y - foot(1.24).1) < 0.095 {
-                return 11;
-            }
-            // What it stands on, and what can be heard.
-            if (y - 1.14).abs() < 0.018 && m < 1.5 && m > 0.2 && gx % 2 == 0 {
-                return level(0.4 * (1.0 - m / 1.5));
-            }
-            let far = bx.hypot(by);
-            if ringing && out > 0.1 && far > 0.6 && far < 1.15 && ((far - 0.6) * 5.5 - t * 3.0).rem_euclid(1.0) < 0.3 {
-                return HOT | level(1.15 - far);
-            }
-            0
-        });
-        let at = |turn: f32, k: f32| ((cx + to(turn).0 * k * r).floor() as i32, (cy - to(turn).1 * k * r).floor() as i32);
+        self.grid.each(|_, _| 0);
+        let at = |turn: f32, k: f32| ((cx + to(turn, k * r).0).floor() as i32, (cy + to(turn, k * r).1).floor() as i32);
         for i in 0..60 {
             let (x, y) = at(i as f32 / 60.0, 0.81);
-            let big = i % 5 == 0;
-            self.grid.set(x, y, if big { 13 } else { 5 });
+            self.grid.set(x, y, if i % 5 == 0 { 13 } else { 5 });
         }
         for (i, l) in self.lines.iter().enumerate() {
-            let (x, y) = at((i + 1) as f32 / 12.0, 0.64);
+            let (x, y) = at((i + 1) as f32 / 12.0, 0.66);
             l.draw(&mut self.grid, x - l.w / 2, y - l.h / 2, 1, |_, _| Some(8));
         }
         let (min, sec) = (f.now.rem_euclid(43_200) as f32 / 60.0, f.now.rem_euclid(60) as f32);
-        let end = |turn: f32, k: f32| (to(turn).0 * k, -to(turn).1 * k);
         let (hour, minute, second) = (min / 720.0, min.floor() / 60.0, sec / 60.0);
         for y in (cy - r) as i32..=(cy + r) as i32 {
             for x in (cx - r) as i32..=(cx + r) as i32 {
                 let (px, py) = ((x as f32 + 0.5 - cx) / r, (y as f32 + 0.5 - cy) / r);
-                let (a, b) = (line(px, py, (0.0, 0.0), end(hour, 0.4)), line(px, py, (0.0, 0.0), end(minute, 0.62)));
-                if line(px, py, end(second, -0.17), end(second, 0.74)) < 0.5 / r + 0.004 || px.hypot(py) < 0.06 {
+                let (a, b) = (line(px, py, (0.0, 0.0), to(hour, 0.4)), line(px, py, (0.0, 0.0), to(minute, 0.62)));
+                if line(px, py, to(second, -0.17), to(second, 0.74)) < 0.5 / r + 0.004 || px.hypot(py) < 0.05 {
                     self.grid.set(x, y, HOT | TOP);
-                } else if a < 0.046 || b < 0.03 {
+                } else if a < 0.04 || b < 0.026 {
                     self.grid.set(x, y, TOP);
-                } else if a < 0.046 + 1.3 / r || b < 0.03 + 1.3 / r {
+                } else if a < 0.04 + 1.3 / r || b < 0.026 + 1.3 / r {
                     self.grid.set(x, y, 0);
                 }
             }
@@ -1243,7 +1191,7 @@ mod tests {
     const ALL: [Scene; 16] = [
         Scene::Greeting,
         Scene::Clock,
-        Scene::Alarm,
+        Scene::Dial,
         Scene::Record,
         Scene::Year,
         Scene::Waves,

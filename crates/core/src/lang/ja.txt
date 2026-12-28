@@ -571,5 +571,5 @@ Turtle = カメ
 Window = 窓
 Contours = 等高線
 They stand still while a window covers them and in battery saver, so they cost next to nothing. = ウィンドウに隠れている間とバッテリー節約機能の使用中は止まるので、ほとんど負荷がかかりません。
-Alarm clock = 目覚まし時計
+Analogue clock = アナログ時計
 Record player = レコードプレーヤー

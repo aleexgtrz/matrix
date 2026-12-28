@@ -571,5 +571,5 @@ Turtle = Tortuga
 Window = Ventana
 Contours = Relieve
 They stand still while a window covers them and in battery saver, so they cost next to nothing. = Se quedan quietos mientras una ventana los tapa y con el ahorro de batería, así que casi no consumen.
-Alarm clock = Despertador
+Analogue clock = Reloj de agujas
 Record player = Tocadiscos

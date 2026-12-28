@@ -569,5 +569,5 @@ Turtle = Želva
 Window = Okno
 Contours = Vrstevnice
 They stand still while a window covers them and in battery saver, so they cost next to nothing. = Když je zakrývá okno nebo je zapnutý spořič baterie, stojí, takže nestojí téměř žádný výkon.
-Alarm clock = Budík
+Analogue clock = Ručičkové hodiny
 Record player = Gramofon

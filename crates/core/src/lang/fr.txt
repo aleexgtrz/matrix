@@ -569,5 +569,5 @@ Turtle = Tortue
 Window = Fenêtre
 Contours = Relief
 They stand still while a window covers them and in battery saver, so they cost next to nothing. = Ils s’arrêtent quand une fenêtre les couvre et en économie de batterie, et ne consomment donc presque rien.
-Alarm clock = Réveil
+Analogue clock = Horloge à aiguilles
 Record player = Platine vinyle

@@ -572,5 +572,5 @@ Turtle = Tartaruga
 Window = Janela
 Contours = Relevo
 They stand still while a window covers them and in battery saver, so they cost next to nothing. = Ficam parados quando uma janela os cobre e na economia de bateria, por isso quase não consomem.
-Alarm clock = Despertador
+Analogue clock = Relógio de ponteiros
 Record player = Toca-discos

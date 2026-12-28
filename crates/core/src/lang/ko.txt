@@ -570,5 +570,5 @@ Turtle = 거북
 Window = 창문
 Contours = 등고선
 They stand still while a window covers them and in battery saver, so they cost next to nothing. = 창에 가려져 있거나 배터리 절약 모드일 때는 멈추므로 거의 자원을 쓰지 않습니다.
-Alarm clock = 알람 시계
+Analogue clock = 아날로그 시계
 Record player = 턴테이블
