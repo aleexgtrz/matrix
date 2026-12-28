@@ -345,6 +345,18 @@ impl App {
                 self.st.wall_on = screen;
                 self.dirty |= topic::VIEW;
             }
+            Act::TryWall(s) => self.try_wall(s, at.monitor),
+            Act::WallPage(p) => {
+                self.st.wall_page = p;
+                self.dirty |= topic::VIEW;
+            }
+            Act::KeepWall => {
+                if let Some(s) = self.st.trial {
+                    let place = self.st.wall_place().map(str::to_string);
+                    self.set(|c| c.look.set_scene(place.as_deref(), s));
+                }
+                self.close(true);
+            }
             Act::ScreenDay(d) => {
                 self.st.screen_day = d.clamp(-59, 0);
                 self.dirty |= topic::VIEW | topic::SCREEN;

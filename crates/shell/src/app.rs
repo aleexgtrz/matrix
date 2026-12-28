@@ -57,6 +57,8 @@ pub enum Tick {
     /// What is being dragged hangs straight again.
     Level,
     Reveal,
+    /// Windows that came back must not keep the keyboard.
+    Front,
     /// Is the window on the pointer still wanted there?
     Haul,
     /// Icons of what is being started hop again.
@@ -202,6 +204,8 @@ pub struct App {
     pub covered: Vec<isize>,
     reached: Vec<isize>,
     /// The screen where the pointer called the bar back.
+    /// Windows that made way for a wallpaper being tried on, front to back.
+    cleared: Vec<isize>,
     pub revealed: Option<isize>,
     /// Until when it stays after something on it was closed.
     stays: Option<Instant>,
@@ -314,6 +318,7 @@ impl App {
             tray_menu: None,
             covered: vec![],
             reached: vec![],
+            cleared: vec![],
             revealed: None,
             stays: None,
             game: false,
@@ -431,6 +436,8 @@ impl App {
                 self.tick(t);
             }
         }
+        // Nobody else would bring the windows back.
+        self.end_trial();
         self.leave();
     }
 
@@ -632,6 +639,13 @@ impl App {
                 if let Some(s) = self.screens.iter().find(|s| s.side != Side::Here && !self.covered.contains(&s.m.id) && self.at_edge(s)) {
                     self.revealed = Some(s.m.id);
                     self.look_around();
+                }
+            }
+            Tick::Front => {
+                if let Some(h) = self.shown.panel.as_ref().filter(|p| matches!(p.what, What::Walls | What::Settings(_))).and_then(|p| self.screen(p.monitor)).map(|s| s.input) {
+                    if !self.run.hands_off && wins::foreground() != h {
+                        win::focus(h);
+                    }
                 }
             }
             Tick::Hop => self.hop(),
@@ -1227,7 +1241,7 @@ impl App {
             home: st.facts().home,
             out: st.facts().out,
             track: st.track.clone().filter(|_| st.shows_record()),
-            screens: st.displays.iter().map(|m| (m.clone(), st.cfg.look.scene_on(&m.name))).filter(|x| x.1 != smooth_core::config::Scene::Off).collect(),
+            screens: st.displays.iter().map(|m| (m.clone(), st.scene_on(&m.name))).filter(|x| x.1 != smooth_core::config::Scene::Off).collect(),
             still: !st.look.animations || st.battery.is_some_and(|b| b.saver),
             hidden: !self.visible,
         });
@@ -1688,6 +1702,9 @@ impl App {
         }
         let fresh = self.panel() != Some(&what);
         let was = std::mem::take(&mut self.soft);
+        if what != What::Walls {
+            self.end_trial();
+        }
         self.shown.panel = Some(Panel { what: what.clone(), monitor, from: from.unwrap_or(rect(0.0, 0.0, 0.0, 0.0)) });
         self.passing = None;
         self.shown.tip = None;
@@ -1721,6 +1738,7 @@ impl App {
     }
     /// Open by pointing: no keyboard, and it leaves with the pointer.
     pub fn open_soft(&mut self, what: What, monitor: isize, from: Rect) {
+        self.end_trial();
         self.shown.panel = Some(Panel { what, monitor, from });
         self.shown.tip = None;
         self.soft = true;
@@ -1790,12 +1808,43 @@ impl App {
         self.stays = Some(Instant::now() + LINGER);
         self.after(Tick::Look, 400);
     }
+    /// Show a wallpaper as it would be: on the real desktop, with the windows out of its way. Nothing is chosen yet.
+    pub fn try_wall(&mut self, s: smooth_core::config::Scene, monitor: isize) {
+        let first = self.st.trial.replace(s).is_none();
+        self.backdrop();
+        // The strip stands under the wallpaper it is about, if that screen can show it.
+        let place = self.st.displays.iter().find(|m| Some(m.name.as_str()) == self.st.wall_place()).map(|m| m.id);
+        let on = place.filter(|m| self.screen(*m).is_some()).unwrap_or(monitor);
+        if let Some(ctx) = self.screen(on).map(|s| s.ctx) {
+            self.st.wall_page = crate::views::walls::page_of(ctx, s);
+        }
+        self.dirty |= topic::VIEW;
+        if !first {
+            return;
+        }
+        if !self.run.hands_off {
+            self.cleared = self.st.wins.iter().filter(|w| !w.minimized && (place.is_none_or(|p| p == w.monitor) || w.monitor == on)).map(|w| w.hwnd).collect();
+            wins::put_aside(&self.cleared);
+        }
+        self.open(What::Walls, Some(on), None);
+        self.later(Tick::Front, 300);
+    }
+    /// The wallpaper that was only tried on goes, and the windows come back.
+    fn end_trial(&mut self) {
+        if self.st.trial.take().is_none() {
+            return;
+        }
+        self.backdrop();
+        wins::bring_back(&std::mem::take(&mut self.cleared));
+        self.later(Tick::Front, 300);
+    }
     /// Close what is open. `back`: return the keyboard to whoever had it.
     pub fn close(&mut self, back: bool) {
         self.clear_tray_menu();
         self.close_menu();
         self.shown.tip = None;
         let Some(p) = self.shown.panel.take() else { return };
+        self.end_trial();
         // What only came by pointing leaves without a trace, and so does a sheet that has nothing to do with the bar.
         if !self.soft && !in_the_middle(&p.what) {
             self.linger(p.monitor);

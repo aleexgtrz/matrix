@@ -8,6 +8,7 @@ pub mod settings;
 pub mod start;
 pub mod switcher;
 pub mod update;
+pub mod walls;
 pub mod welcome;
 pub mod widgets;
 
@@ -60,6 +61,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::Carried(w) => st.wins.iter().find(|x| x.hwnd == *w).map_or(String::new(), |x| x.title.clone()),
         What::Settings(_) => tr("Matrix settings").into(),
         What::Welcome(_) => smooth_core::APP.into(),
+        What::Walls => tr("Wallpaper").into(),
         What::Switcher => tr("Switch windows").into(),
         What::Menu(Menu::Uninstall(id)) => menu::question(st, id),
         What::Menu(_) => tr("Menu").into(),
@@ -98,6 +100,7 @@ pub fn topics(w: &What) -> u32 {
         What::Menu(_) => VIEW,
         What::Tip(_) => 0,
         What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE,
+        What::Walls => VIEW,
     }
 }
 
@@ -149,6 +152,7 @@ pub fn key(st: &State, w: &What) -> Key {
         What::Start => (format!("start{}", st.draft(Field::Search).is_empty()), String::new()),
         What::Update => (format!("update{:?}", std::mem::discriminant(&st.update.stage)), String::new()),
         What::Settings(p) => ("settings".into(), format!("{p:?}")),
+        What::Walls => (format!("walls{}", st.wall_page), String::new()),
         w => (format!("{w:?}"), String::new()),
     };
     Key { shell, content }
@@ -172,6 +176,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Tip(t) => (sh.measure(t, 12.5, 400, None).0.min(420.0).ceil() + 22.0 + if swatch(t).is_some() { 22.0 } else { 0.0 }, 30.0),
         What::Settings(_) => (settings::W.min(ctx.w - 24.0), settings::H.min(ctx.h - 90.0)),
         What::Welcome(_) => welcome::SIZE,
+        What::Walls => walls::size(ctx),
     }
 }
 
@@ -219,6 +224,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         }
         What::Settings(p) => settings::draw(ui, *p),
         What::Welcome(n) => welcome::draw(ui, *n),
+        What::Walls => walls::draw(ui),
     }
 }
 

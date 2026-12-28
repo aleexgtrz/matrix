@@ -325,6 +325,24 @@ pub fn minimize(h: isize) {
         }
     }
 }
+/// Minimize some windows without bringing others forward.
+pub fn put_aside(all: &[isize]) {
+    for h in all {
+        if !unsafe { ShowWindowAsync(hwnd(*h), SW_SHOWMINNOACTIVE) }.as_bool() {
+            minimize(*h);
+        }
+    }
+}
+/// Undo that. `all` is front to back; whichever was opened again meanwhile stays as it is.
+pub fn bring_back(all: &[isize]) {
+    for h in all.iter().rev().filter(|h| unsafe { IsIconic(hwnd(**h)) }.as_bool()) {
+        unsafe {
+            if !ShowWindowAsync(hwnd(*h), SW_RESTORE).as_bool() {
+                let _ = PostMessageW(Some(hwnd(*h)), WM_SYSCOMMAND, WPARAM(SC_RESTORE as usize), LPARAM(0));
+            }
+        }
+    }
+}
 /// Win+Up and Win+Down, for a window that has the buttons for it.
 pub fn resize(h: isize, up: bool) {
     unsafe {
@@ -658,6 +676,40 @@ pub fn describe(exe: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    #[ignore = "shows two windows for a moment"]
+    fn windows_come_back_as_they_were() {
+        unsafe {
+            let make = |x| CreateWindowExW(WS_EX_APPWINDOW, w!("STATIC"), w!("Matrix test"), WS_OVERLAPPEDWINDOW | WS_VISIBLE, x, 80, 240, 100, None, None, None, None).unwrap();
+            let settle = || {
+                for _ in 0..60 {
+                    let mut msg = MSG::default();
+                    while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                        DispatchMessageW(&msg);
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+            };
+            let (big, small) = (make(80), make(400));
+            let _ = ShowWindow(big, SW_MAXIMIZE);
+            let _ = SetWindowPos(small, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+            settle();
+            let all = [id(small), id(big)];
+            put_aside(&all);
+            settle();
+            assert!(IsIconic(big).as_bool() && IsIconic(small).as_bool());
+            bring_back(&all);
+            settle();
+            assert!(IsZoomed(big).as_bool() && !IsIconic(small).as_bool() && !IsZoomed(small).as_bool());
+            // The one that was in front is in front again.
+            let mut below = GetWindow(small, GW_HWNDNEXT);
+            while below.as_ref().is_ok_and(|h| *h != big) {
+                below = GetWindow(below.unwrap(), GW_HWNDNEXT);
+            }
+            assert!(below.is_ok());
+            let _ = (DestroyWindow(big), DestroyWindow(small));
+        }
+    }
 
     #[test]
     fn a_window_shows_the_icon_it_was_given() {

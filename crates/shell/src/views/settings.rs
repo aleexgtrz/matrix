@@ -565,7 +565,7 @@ fn scenes(l: &mut List) {
     let st = l.ui.st;
     l.a.cut_top(4.0);
     // A screen that is gone is not chosen any more.
-    let place = st.wall_on.as_ref().and_then(|n| st.displays.iter().find(|m| m.name == *n)).map(|m| m.name.clone());
+    let place = st.wall_place().map(str::to_string);
     if st.displays.len() > 1 {
         let r = l.a.cut_top(44.0);
         let word = if st.displays.len() < 4 { format!("{} ", tr("Display")) } else { String::new() };
@@ -601,15 +601,14 @@ fn scenes(l: &mut List) {
             }
             l.ui.p.stroke(shot, 12.0, if on { 2.0 } else { 1.0 }, if on { c.accent } else { c.line });
             l.ui.center(scene_name(*s), rect(r.x, r.bottom() - TITLE + 3.0, r.w, 20.0), 12.5, if on { 600 } else { 400 }, if on { c.text } else { c.dim });
-            let (s, place) = (*s, place.clone());
-            l.ui.spot(r, scene_name(s), 12.0, Act::Set(Rc::new(move |c| c.look.set_scene(place.as_deref(), s)))).role = Role::Radio(on);
+            l.ui.spot(r, scene_name(*s), 12.0, Act::TryWall(*s)).role = Role::Radio(on);
         }
     }
     l.note(tr("They stand still while a window covers them and in battery saver, so they cost next to nothing."));
     l.button(tr("Windows settings"), "", tr("Personalisation"), Act::Url("ms-settings:personalization-background".into()));
 }
 
-fn small(st: &State, s: Scene) -> Rc<Bitmap> {
+pub fn small(st: &State, s: Scene) -> Rc<Bitmap> {
     let key = (crate::wall::Colors::of(&st.pal), minutes(st.now) / 60, smooth_core::i18n::language_code(), st.facts().home);
     let mut kept = st.scenes.borrow_mut();
     if kept.as_ref().is_none_or(|k| k.0 != key) {

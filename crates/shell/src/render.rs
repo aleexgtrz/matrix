@@ -171,6 +171,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Home
         }
         "switcher" => What::Switcher,
+        "preview" => {
+            (st.trial, st.wall_page) = (Some(smooth_core::config::Scene::Alarm), 0);
+            What::Walls
+        }
         "windows" => What::Windows("Notes".into()),
         "media-preview" | "media-paused" => {
             let id = "MSEdge";

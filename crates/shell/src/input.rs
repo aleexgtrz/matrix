@@ -374,7 +374,7 @@ impl App {
             self.keep_open(h);
         }
         // Back from another window to one of ours that stayed open.
-        if slot == Slot::Sheet && matches!(self.panel(), Some(What::Settings(_) | What::Welcome(_))) && wins::foreground() != h {
+        if slot == Slot::Sheet && matches!(self.panel(), Some(What::Settings(_) | What::Welcome(_) | What::Walls)) && wins::foreground() != h {
             self.keep_open(h);
         }
         win::capture(Some(h));
@@ -619,6 +619,16 @@ impl App {
             }
             return;
         }
+        if slot == Slot::Sheet && self.panel() == Some(&What::Walls) {
+            self.turned += delta;
+            let steps = self.turned / 120;
+            if steps != 0 {
+                self.turned -= steps * 120;
+                let all = crate::views::walls::pages(self.screens[n].ctx) as i32;
+                self.act(Act::WallPage((self.st.wall_page as i32 - steps).rem_euclid(all) as usize), self.keyboard());
+            }
+            return;
+        }
         let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
             let what = s.what.clone();
             s.page.scroll(cx, &what, -delta as f32 / 120.0 * NOTCH)
@@ -800,6 +810,16 @@ impl App {
         let searching = self.panel() == Some(&What::Start) && !self.st.draft(Field::Search).trim().is_empty();
         match k {
             VK_ESCAPE if menu => return self.close_menu(),
+            // Back to where it was chosen, with the wallpaper from before.
+            VK_ESCAPE if self.panel() == Some(&What::Walls) => return self.act(Act::Open(What::Settings(Page::Wall)), self.keyboard()),
+            VK_LEFT | VK_RIGHT | VK_RETURN if !menu && self.focus.is_none() && self.panel() == Some(&What::Walls) => {
+                let by = if k == VK_LEFT { -1 } else { 1 };
+                let act = match self.st.trial {
+                    Some(s) if k != VK_RETURN => Act::TryWall(crate::views::walls::beside(s, by)),
+                    _ => Act::KeepWall,
+                };
+                return self.act(act, self.keyboard());
+            }
             VK_ESCAPE => {
                 match self.st.field {
                     Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips) => {

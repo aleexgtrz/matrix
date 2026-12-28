@@ -45,6 +45,8 @@ pub enum What {
     Tip(String),
     Settings(Page),
     Welcome(u8),
+    /// The strip to try wallpapers with.
+    Walls,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -229,6 +231,10 @@ pub enum Act {
     TrayMenu(usize),
     /// Which screen the wallpapers in the settings are chosen for; `None` for all.
     WallOn(Option<String>),
+    /// Show a wallpaper without choosing it yet, and then choose it.
+    TryWall(smooth_core::config::Scene),
+    WallPage(usize),
+    KeepWall,
     ScreenDay(i64),
     Url(String),
     Reveal(String),
@@ -424,6 +430,9 @@ pub struct State {
     /// Every screen there is, and the one a wallpaper is chosen for.
     pub displays: Vec<os::util::Monitor>,
     pub wall_on: Option<String>,
+    /// The wallpaper that is being tried on there, and the page of the strip.
+    pub trial: Option<smooth_core::config::Scene>,
+    pub wall_page: usize,
     /// Small pictures of our own wallpapers, and what they were made for.
     pub scenes: RefCell<Scenes>,
     pub recent: Vec<(String, String)>,
@@ -512,6 +521,8 @@ impl State {
             wallpaper: None,
             displays: vec![],
             wall_on: None,
+            trial: None,
+            wall_page: 0,
             scenes: Default::default(),
             recent: vec![],
             timer: None,
@@ -544,9 +555,17 @@ impl State {
             Clock::H12 => false,
         }
     }
+    /// The screen wallpapers are chosen for, `None` for all. One that is gone is not chosen any more.
+    pub fn wall_place(&self) -> Option<&str> {
+        self.wall_on.as_ref().and_then(|n| self.displays.iter().find(|m| m.name == *n)).map(|m| m.name.as_str())
+    }
+    /// The wallpaper to be seen on a screen: the one being tried on, or the chosen one.
+    pub fn scene_on(&self, screen: &str) -> smooth_core::config::Scene {
+        self.trial.filter(|_| self.wall_place().is_none_or(|p| p == screen)).unwrap_or(self.cfg.look.scene_on(screen))
+    }
     /// Does a wallpaper show what is playing?
     pub fn shows_record(&self) -> bool {
-        self.displays.iter().any(|m| self.cfg.look.scene_on(&m.name) == smooth_core::config::Scene::Record)
+        self.displays.iter().any(|m| self.scene_on(&m.name) == smooth_core::config::Scene::Record)
     }
     /// What the wallpapers tell.
     pub fn facts(&self) -> crate::wall::Facts {
@@ -731,6 +750,21 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_wallpaper_on_trial_changes_nothing_that_is_kept() {
+        use smooth_core::config::Scene;
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        let screen = |n: &str| os::util::Monitor { id: 1, name: n.into(), x: 0, y: 0, w: 1920, h: 1080, scale: 1.0, primary: true };
+        st.displays = vec![screen("A"), screen("B")];
+        st.cfg.look.set_scene(None, Scene::Clock);
+        let kept = st.cfg.clone();
+        st.trial = Some(Scene::Rain);
+        assert_eq!(["A", "B"].map(|n| st.scene_on(n)), [Scene::Rain; 2]);
+        st.wall_on = Some("B".into());
+        assert_eq!(["A", "B"].map(|n| st.scene_on(n)), [Scene::Clock, Scene::Rain]);
+        st.trial = None;
+        assert!(st.scene_on("B") == Scene::Clock && st.cfg == kept);
+    }
     #[test]
     fn a_second_screen_shows_what_is_on_it() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
