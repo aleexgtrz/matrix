@@ -188,7 +188,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::ScreenTime => w("Screen time"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
         Island::Search => Some((tr("Search apps, files and the web").into(), Act::Toggle(What::Start))),
-        Island::Status | Island::Apps | Island::Tray => None,
+        Island::Status | Island::Apps | Island::Tray | Island::Discord => None,
     }
 }
 
@@ -313,6 +313,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
         Island::Music => return music(f, st),
+        Island::Discord => return discord(f, st),
         Island::Timer if st.timer.is_some() => return timer(f, st),
         Island::Timer | Island::Clipboard => {
             let glyph = if i == Island::Timer { g::TIMER } else { g::PASTE };
@@ -618,6 +619,69 @@ fn music(f: &mut Flow, st: &State) {
     f.gap(14.0);
     f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 16.0), music_color(st))));
     f.gap(14.0);
+}
+
+/// Who one is on Discord, and whether one is heard and hears. Nothing while it does not run.
+fn discord(f: &mut Flow, st: &State) {
+    use smooth_platform::discord::{Access, Cmd};
+    let c = f.c;
+    let Some((me, picture)) = &st.discord else { return };
+    let spot = |ui: &mut Ui, r: Rect, label: &str, detail: &str, act: Act| {
+        let s = ui.spot(r, label, INNER, act);
+        s.alt = Act::Open(What::Menu(Menu::Bar));
+        s.detail = detail.into();
+        s.tip = Some(label.into());
+    };
+    let side = f.h - 12.0;
+    f.gap(6.0);
+    f.add(side, |ui, r| {
+        let r = r.center(side, side);
+        match picture {
+            Some(b) => ui.p.image(b, r, side / 2.0, if me.access == Access::Given { 1.0 } else { 0.5 }),
+            None => {
+                ui.p.circle(r.cx(), r.cy(), side / 2.0, c.track);
+                ui.center(&me.name.chars().take(1).collect::<String>().to_uppercase(), r, 12.0, 600, c.text);
+            }
+        }
+        if let Some(app) = st.apps.iter().find(|a| a.name == "Discord") {
+            spot(ui, r, "Discord", &me.name, Act::App(app.id.clone()));
+            if let Some(s) = ui.out.spots.last_mut() {
+                s.glow = None;
+            }
+        }
+    });
+    f.gap(5.0);
+    if me.access != Access::Given {
+        let from = f.x;
+        f.gap(7.0);
+        let words = if me.access == Access::Asking { tr("Allow it in Discord") } else { tr("Connect") };
+        f.text(words, 13.0, 400, if me.access == Access::Asking { c.dim } else { c.text });
+        f.gap(9.0);
+        let r = rect(from, 4.0, f.x - from, f.h - 8.0);
+        if let Some(ui) = f.ui.as_mut().filter(|_| me.access == Access::Needed) {
+            spot(ui, r, words, "Discord", Act::Discord(Cmd::Ask));
+        }
+        return f.gap(5.0);
+    }
+    let signs = [
+        (g::MIC, me.silent(), if me.silent() { tr("Unmute microphone") } else { tr("Mute microphone") }, Cmd::Mute),
+        (g::HEADPHONES, me.deaf, if me.deaf { tr("Undeafen") } else { tr("Deafen") }, Cmd::Deafen),
+    ];
+    for (glyph, off, label, cmd) in signs {
+        f.add(SIGN, |ui, r| {
+            let r = r.center(SIGN, SIGN);
+            ui.p.icon(glyph, r, 15.0, if off { c.dim } else { c.text });
+            if off {
+                // Crossed out, in dots.
+                for n in -3..=3 {
+                    let d = n as f32 * 2.7;
+                    ui.p.circle(r.cx() + d, r.cy() + d, 1.25, c.accent);
+                }
+            }
+            spot(ui, r, label, "Discord", Act::Discord(cmd));
+        });
+    }
+    f.gap(5.0);
 }
 
 /// How long it still runs, on its island or in the pill.

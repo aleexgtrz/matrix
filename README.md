@@ -16,10 +16,11 @@ Una barra y unos paneles para Windows 11, dibujados con puntos: tarjetas de graf
 - Iconos de aplicaciones y del tiempo sin color. Los de aplicaciones se pueden devolver a su color en el mismo sitio.
 - La música, el temporizador y el portapapeles tienen cada uno su elemento en la barra, con su panel. El reloj abre el mes entero, con tus eventos, pendientes y notificaciones.
 - Un campo de búsqueda para la barra, como el de Windows: escribes en ella y los resultados salen encima. Viene apagado y se enciende en *Ajustes → Barra*.
+- Un elemento para Discord: tu foto y dos botones para silenciar el micrófono o ensordecerte. Viene apagado; al encenderlo, Discord te pide permiso una vez. El permiso se guarda cifrado en tu PC.
 - La barra flota en elementos sueltos o, si lo prefieres, va de lado a lado como la de Windows. Se elige en *Ajustes → Barra*.
 - Todos los elementos de la barra miden lo mismo. El volumen y los avisos salen junto a ella, sin mover nada.
-- Diecisiete fondos de escritorio animados hechos de puntos, en *Ajustes → Fondo de pantalla*: un saludo con tu nombre que cambia
-  con la hora y el idioma, reloj, reloj de agujas, tocadiscos (gira con tu música), año, olas, lluvia, la Tierra (con tu país resaltado), la Luna, Marte, la Sagrada Familia, el monte Fuji, un puente colgante, una ciudad cyberpunk, una tortuga gigante que camina con un pueblo encima, una ventana con el tiempo de tu ciudad y relieve. Cada pantalla puede tener el suyo, o uno solo puede extenderse por todas: el puente está pensado para dos. Se paran cuando una ventana los tapa.
+- Dieciséis fondos de escritorio animados hechos de puntos, en *Ajustes → Fondo de pantalla*: un saludo con tu nombre que cambia
+  con la hora y el idioma, reloj, reloj de agujas, tocadiscos (gira con tu música), año, olas, lluvia, la Tierra (con tu país resaltado), la Luna, Marte, la Sagrada Familia, el monte Fuji, un puente colgante, una ciudad cyberpunk, un faro en un acantilado sobre el mar y relieve. Cada pantalla puede tener el suyo, o uno solo puede extenderse por todas: el puente está pensado para dos. Se paran cuando una ventana los tapa.
 - Interfaz en 17 idiomas, también en catalán.
 - Tus datos se quedan en `%LOCALAPPDATA%\Matrix`. Las actualizaciones vienen apagadas.
 

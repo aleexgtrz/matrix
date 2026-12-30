@@ -36,7 +36,7 @@ choice!(
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(
     /// What moves behind the icons of the desktop. `Off`: the wallpaper of Windows.
-    Scene { Off, Greeting, Clock, #[serde(alias = "alarm")] Dial, Record, Year, Waves, Rain, Earth, Moon, Mars, Sagrada, Fuji, Bridge, Cyberpunk, Turtle, Window, Contours }
+    Scene { Off, Greeting, Clock, #[serde(alias = "alarm")] Dial, Record, Year, Waves, Rain, Earth, Moon, Mars, Sagrada, Fuji, Bridge, Cyberpunk, #[serde(alias = "turtle")] Lighthouse, Contours }
 );
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
@@ -99,6 +99,8 @@ pub enum Island {
     Timer,
     /// What was copied.
     Clipboard,
+    /// The microphone and the headphones of Discord, while it runs.
+    Discord,
 }
 
 impl Island {
@@ -110,6 +112,7 @@ impl Island {
         Island::Music,
         Island::Timer,
         Island::Clipboard,
+        Island::Discord,
         Island::Memory,
         Island::Cpu,
         Island::Disk,

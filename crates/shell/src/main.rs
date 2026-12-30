@@ -9,7 +9,6 @@ mod input;
 mod install;
 mod jobs;
 mod layout;
-mod outside;
 mod overlay;
 mod pick;
 mod places;

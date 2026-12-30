@@ -191,6 +191,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Disk => tr("Disks"),
         Island::Network => tr("Network"),
         Island::Github => "GitHub",
+        Island::Discord => "Discord",
         Island::ScreenTime => tr("Screen time"),
         Island::ShowDesktop => tr("Show desktop"),
         Island::Search => tr("Search"),
@@ -490,8 +491,7 @@ pub fn scene_name(s: Scene) -> &'static str {
         Scene::Fuji => tr("Mount Fuji"),
         Scene::Bridge => tr("Bridge"),
         Scene::Cyberpunk => tr("Cyberpunk"),
-        Scene::Turtle => tr("Turtle"),
-        Scene::Window => tr("Window"),
+        Scene::Lighthouse => tr("Lighthouse"),
         Scene::Contours => tr("Contours"),
     }
 }

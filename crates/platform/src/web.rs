@@ -27,6 +27,14 @@ const LIMIT: usize = 8 << 20;
 pub fn get(url: &str) -> Result<String> {
     fetch(url, LIMIT, |_| {}).map(|b| String::from_utf8_lossy(&b).into_owned())
 }
+/// Send a form, and get what the server answers.
+pub fn post(url: &str, form: &str) -> Result<String> {
+    ask(url, Some(form), LIMIT, |_| {}).map(|b| String::from_utf8_lossy(&b).into_owned())
+}
+/// The server has understood, and does not want to.
+pub fn refused(e: &Error) -> bool {
+    [400, 401, 403].iter().any(|c| e.code() == status(*c))
+}
 /// The server has answered that there is no such thing.
 pub fn missing(e: &Error) -> bool {
     e.code() == status(404)
@@ -36,7 +44,10 @@ fn status(code: u32) -> HRESULT {
 }
 
 /// Not more than about `limit` bytes. `so_far` hears how many there are.
-pub fn fetch(url: &str, limit: usize, mut so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
+pub fn fetch(url: &str, limit: usize, so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
+    ask(url, None, limit, so_far)
+}
+fn ask(url: &str, form: Option<&str>, limit: usize, mut so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
     unsafe {
         let wide: Vec<u16> = url.encode_utf16().collect();
         // A length of 0 tells WinHTTP to look for a terminating NUL, which wide does not have.
@@ -58,8 +69,14 @@ pub fn fetch(url: &str, limit: usize, mut so_far: impl FnMut(usize)) -> Result<V
         WinHttpSetTimeouts(s.0, 5000, 5000, 5000, 10000)?;
         // No compression: with it, reading fails on some machines, and the documents are small.
         let c = Handle::new(WinHttpConnect(s.0, &host, u.nPort, 0))?;
-        let r = Handle::new(WinHttpOpenRequest(c.0, w!("GET"), &path, None, None, std::ptr::null(), WINHTTP_FLAG_SECURE))?;
-        WinHttpSendRequest(r.0, None, None, 0, 0, 0)?;
+        let r = Handle::new(WinHttpOpenRequest(c.0, if form.is_some() { w!("POST") } else { w!("GET") }, &path, None, None, std::ptr::null(), WINHTTP_FLAG_SECURE))?;
+        match form {
+            Some(f) => {
+                let kind: Vec<u16> = "Content-Type: application/x-www-form-urlencoded".encode_utf16().collect();
+                WinHttpSendRequest(r.0, Some(&kind), Some(f.as_ptr() as _), f.len() as u32, f.len() as u32, 0)?;
+            }
+            None => WinHttpSendRequest(r.0, None, None, 0, 0, 0)?,
+        }
         WinHttpReceiveResponse(r.0, std::ptr::null_mut())?;
         let (mut code, mut n) = (0u32, 4u32);
         WinHttpQueryHeaders(r.0, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, None, Some(&mut code as *mut _ as _), &mut n, std::ptr::null_mut())?;

@@ -21,7 +21,7 @@ use smooth_core::tray_menu::{self, Foreground, MenuFocus};
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Speed, Style};
 use smooth_platform as os;
-use smooth_platform::{audio, keys, media, net, notify, power, taskbar, tray, util, wins};
+use smooth_platform::{audio, discord, keys, media, net, notify, power, taskbar, tray, util, wins};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -124,6 +124,8 @@ pub struct Services {
     pub audio: Sender<audio::Cmd>,
     pub media: Sender<media::Cmd>,
     pub net: Sender<net::Cmd>,
+    /// While it is on the bar.
+    pub discord: Option<discord::Remote>,
     /// While something needs them.
     pub notes: Option<Sender<notify::Cmd>>,
     pub light: Sender<power::Cmd>,
@@ -270,6 +272,7 @@ impl App {
             audio: audio::start(link.post(Msg::Sound)),
             media: media::start(link.post(Msg::Track), link.post(Msg::Players)),
             net: net::start(link.post(Msg::Net)),
+            discord: st.cfg.bar.order.contains(&Island::Discord).then(|| discord::start(link.post(Msg::Discord), false)).flatten(),
             notes: st.cfg.reads_notifications().then(|| notify::start(link.post(Msg::Notes))),
             light: power::brightness(link.post(Msg::Screens)),
             power: power::schemes(link.post(Msg::Schemes)),
@@ -942,6 +945,20 @@ impl App {
                 st.players = players;
                 self.dirty |= topic::PLAYERS;
             }
+            Msg::Discord(me) => {
+                // One that was on its way when the island went.
+                let me = me.filter(|_| self.to.discord.is_some());
+                let was = st.discord.take();
+                st.discord = me.map(|m| {
+                    let same = was.filter(|w| match (&w.0.picture, &m.picture) {
+                        (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b),
+                        _ => false,
+                    });
+                    let picture = same.map(|w| w.1).unwrap_or_else(|| m.picture.as_ref().map(|p| Bitmap::new(p.w, p.h, p.bgra.clone())));
+                    (m, picture)
+                });
+                self.dirty |= topic::DISCORD;
+            }
             Msg::Track(t) => {
                 let new = t.as_ref().and_then(|t| t.cover.clone());
                 match new {
@@ -1219,7 +1236,6 @@ impl App {
             h24: st.h24(),
             language: smooth_core::i18n::language_code(),
             home: st.facts().home,
-            out: st.facts().out,
             track: st.track.clone().filter(|_| st.shows_record()),
             screens: st.displays.iter().map(|m| (m.clone(), st.scene_on(&m.name))).filter(|x| x.1 != smooth_core::config::Scene::Off).collect(),
             wide: st.wide(),
@@ -2212,6 +2228,12 @@ impl App {
             self.to.notes = now.reads_notifications().then(|| notify::start(self.link.post(Msg::Notes)));
             self.st.notes.clear();
             self.st.notes_denied = false;
+        }
+        let discord = now.bar.order.contains(&Island::Discord);
+        if discord != self.to.discord.is_some() {
+            // Whoever has just put it there expects to be asked.
+            self.to.discord = discord.then(|| discord::start(self.link.post(Msg::Discord), true)).flatten();
+            self.st.discord = None;
         }
         if was.alerts.agents != now.alerts.agents {
             self.after(Tick::Agents, 0);

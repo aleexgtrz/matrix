@@ -186,6 +186,7 @@ pub enum Act {
     ShowDesktop,
     CloseWindow(isize),
     Media(os::media::Cmd),
+    Discord(os::discord::Cmd),
     /// So many seconds on, or back, in what is playing.
     Skip(i32),
     Timer(i64),
@@ -389,6 +390,8 @@ pub struct State {
     pub track: Option<os::media::Track>,
     pub players: Vec<os::media::Player>,
     pub cover: Option<(Arc<Pixels>, Rc<Bitmap>, Option<Color>)>,
+    /// Whoever is signed in to Discord, while it runs, and their picture.
+    pub discord: Option<(os::discord::Me, Option<Rc<Bitmap>>)>,
     pub levels: [f32; os::audio::BANDS],
     pub sound: os::audio::Sound,
     pub mixer: bool,
@@ -485,6 +488,7 @@ impl State {
             track: None,
             players: vec![],
             cover: None,
+            discord: None,
             levels: Default::default(),
             sound: Default::default(),
             mixer: false,
@@ -582,18 +586,7 @@ impl State {
     }
     /// What the wallpapers tell.
     pub fn facts(&self) -> crate::wall::Facts {
-        crate::wall::Facts { name: crate::views::bar::first_name(self).into(), h24: self.h24(), now: self.now, track: self.track.clone(), home: self.home(), out: self.outside() }
-    }
-    /// The weather where the town is. Without one there is only the light of the day.
-    fn outside(&self) -> Option<crate::outside::Outside> {
-        use smooth_core::earth::EARTH;
-        let w = self.weather.as_ref();
-        let (town, lat, lon) = match &self.cfg.weather.town {
-            Some(t) => (t.name.clone(), t.lat as f32, t.lon as f32),
-            None => self.home().and_then(|c| EARTH.middle(c)).map_or((String::new(), 40.0, 0.0), |(lon, lat)| (String::new(), lat, lon)),
-        };
-        let sky = w.map_or(smooth_core::feeds::Sky::Clear, |w| w.sky);
-        Some(crate::outside::Outside { sky, wind: w.map_or(8.0, |w| w.wind), temp: w.map_or(String::new(), |w| crate::views::bar::degrees(self, w.temp)), town, lat, lon })
+        crate::wall::Facts { name: crate::views::bar::first_name(self).into(), h24: self.h24(), now: self.now, track: self.track.clone(), home: self.home() }
     }
     /// The country of the town of the weather, or else the one chosen in Windows.
     fn home(&self) -> Option<u8> {

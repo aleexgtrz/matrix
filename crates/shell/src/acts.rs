@@ -149,6 +149,11 @@ impl App {
                 }
                 let _ = self.to.media.send(c);
             }
+            Act::Discord(c) => {
+                if let Some(d) = &self.to.discord {
+                    d.send(c);
+                }
+            }
             Act::Skip(s) => {
                 if let Some(t) = &mut self.st.track {
                     (t.position, t.at) = (t.after(s as f64), Instant::now());

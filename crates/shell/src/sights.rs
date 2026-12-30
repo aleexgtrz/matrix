@@ -147,12 +147,6 @@ fn sagrada(x: f32, y: f32) -> u8 {
 /// Something solid that is the same colour whatever the time.
 pub const FLAT: u8 = 128;
 
-/// How far a place is from a line.
-pub fn line(x: f32, y: f32, (ax, ay): (f32, f32), (bx, by): (f32, f32)) -> f32 {
-    let (dx, dy) = (bx - ax, by - ay);
-    let k = (((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
-    (x - ax - dx * k).hypot(y - ay - dy * k)
-}
 fn fuji(x: f32, y: f32) -> u8 {
     if y < 0.0 {
         return 1;

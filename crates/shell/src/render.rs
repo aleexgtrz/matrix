@@ -72,10 +72,6 @@ pub fn run(args: &[String]) -> Result<()> {
             if let Some((lon, lat)) = val("country").and_then(|c| EARTH.middle(EARTH.coded(c)?)) {
                 st.cfg.weather.town = Some(Town { name: String::new(), region: String::new(), lat: lat as f64, lon: lon as f64 });
             }
-            if let Some(w) = &mut st.weather {
-                use smooth_core::feeds::Sky::*;
-                w.sky = [Clear, Partly, Cloudy, Fog, Rain, Snow, Storm].into_iter().find(|s| val("sky").is_some_and(|v| format!("{s:?}").eq_ignore_ascii_case(v))).unwrap_or(w.sky);
-            }
             if has("quiet") {
                 st.track = None;
             }
@@ -122,6 +118,19 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
+        "discord" | "discord-muted" | "discord-deaf" | "discord-ask" | "discord-asking" => {
+            use os::discord::{Access, Me};
+            st.cfg.bar.order.retain(|i| !matches!(i, Island::Github | Island::Disk));
+            st.cfg.bar.order.insert(0, Island::Discord);
+            let access = match name {
+                "discord-ask" => Access::Needed,
+                "discord-asking" => Access::Asking,
+                _ => Access::Given,
+            };
+            let picture = st.cover.as_ref().map(|c| c.1.clone());
+            st.discord = Some((Me { name: "Ada".into(), picture: None, access, muted: name == "discord-muted", deaf: name == "discord-deaf" }, picture));
+            return Some(vec![]);
+        }
         "home" => What::Home,
         "timer" | "timer-bar" => {
             st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true });

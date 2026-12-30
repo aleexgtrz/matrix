@@ -84,7 +84,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         Island::Pill => opens || passing.is_none() && i.w > 0.0,
         // An open player stays when the song is over.
         Island::Music => i.w > 0.0 || grown.is_some_and(|g| g.0 == Island::Music),
-        Island::Tray => i.w > 0.0,
+        Island::Tray | Island::Discord => i.w > 0.0,
         _ => true,
     });
     // The apps take what the others leave.

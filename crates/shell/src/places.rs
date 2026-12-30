@@ -1,10 +1,9 @@
-//! Places that are nowhere: a bridge, a city of neon and a turtle that carries a village. For the wallpaper.
+//! Places: a bridge, a city of neon and a lighthouse on a cliff. For the wallpaper.
 //!
 //! As in `sights`, `x` goes from the middle and `y` up, in the dots of a screen that is 160 high. What never moves is worked out once.
-use crate::sights::line;
 use crate::wall::{chance, level, noise, Grid, HOT, TOP};
 use smooth_core::config::Scene;
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::PI;
 
 struct Space {
     k: f32,
@@ -72,7 +71,7 @@ pub fn draw(scene: Scene, g: &mut Grid, base: &mut Vec<u8>, t: f32) {
     if base.is_empty() {
         let still: fn(f32, f32) -> u8 = match scene {
             Scene::Cyberpunk => streets,
-            _ => |_, _| 0,
+            _ => cliff,
         };
         let far = s.mid / s.k;
         let still = |x, y| if scene == Scene::Bridge { span(x, y, far) } else { still(x, y) };
@@ -81,7 +80,7 @@ pub fn draw(scene: Scene, g: &mut Grid, base: &mut Vec<u8>, t: f32) {
     match scene {
         Scene::Bridge => bridge(g, &s, base, t),
         Scene::Cyberpunk => city(g, &s, base, t),
-        _ => turtle(g, &s, t),
+        _ => lighthouse(g, &s, base, t),
     }
 }
 
@@ -526,321 +525,209 @@ fn city(g: &mut Grid, s: &Space, base: &[u8], t: f32) {
     }
 }
 
-// ---- The turtle
+// ---- The lighthouse
 
-/// How fast the land goes by, and how long two steps take.
-const WALK: f32 = 4.6;
-const CYCLE: f32 = 6.4;
-const GROUND: f32 = 21.0;
-/// The shell: its middle, half its width and its height.
-const SHELL: (f32, f32, f32, f32) = (-14.0, 51.0, 68.0, 37.0);
+/// Where the sea ends, and where the top of the cliff is.
+const HORIZON: f32 = 50.0;
+const CLIFF: f32 = 74.0;
+/// The middle of the lighthouse, and how high its lamp is.
+const HOUSE: f32 = 60.0;
+const LAMP: f32 = CLIFF + 56.0;
 
-/// Where a foot is: how far forward, and how high.
-fn foot(phase: f32) -> (f32, f32) {
-    let p = phase.rem_euclid(1.0);
-    let long = WALK * CYCLE * 0.72;
-    if p < 0.72 {
-        return (long * (0.5 - p / 0.72), 0.0);
-    }
-    let f = (p - 0.72) / 0.28;
-    (long * (f * f * (3.0 - 2.0 * f) - 0.5), (f * PI).sin() * 7.0)
+/// Where the rock begins at a height: it leans out over the sea, with ledges and cracks.
+fn brink(y: f32) -> f32 {
+    let f = ((y - 14.0) / (CLIFF - 14.0)).clamp(0.0, 1.0);
+    let ledge = (noise(y * 0.13 + 30.0, 2.0, 4096, 261) - 0.5) * 11.0 + (noise(y * 0.5 + 30.0, 7.0, 4096, 262) - 0.5) * 4.0;
+    12.0 + 20.0 * f.powf(0.7) - 7.0 * (f * PI).sin() * f + ledge
+}
+/// Its top, that goes up a little inland.
+fn ridge(x: f32) -> f32 {
+    let inland = (x - HOUSE - 22.0).max(0.0);
+    CLIFF + (inland * 0.16).min(17.0) + (noise(x * 0.07 + 90.0, 0.0, 4096, 263) - 0.5) * (inland * 0.2).min(7.0)
+}
+/// Where it stands in the water, nearer to us the further it goes to the right.
+fn shore(x: f32) -> f32 {
+    22.0 - (x - 12.0) * 0.13 + (noise(x * 0.12 + 90.0, 3.0, 4096, 264) - 0.5) * 5.0
+}
+/// Two rocks that have broken off: the middle, half the width, the water and the height.
+const STACKS: [(f32, f32, f32, f32); 2] = [(-9.0, 7.0, 25.0, 19.0), (-27.0, 4.5, 30.0, 8.0)];
+
+fn rock(x: f32, y: f32, edge: f32) -> u8 {
+    // The light falls on it from the left, from above, and the cracks between its blocks stay dark.
+    let stone = |x: f32, y: f32| noise(x * 0.10 + 90.0, y * 0.055, 4096, 265) * 0.62 + noise(x * 0.27 + 90.0, y * 0.13, 4096, 266) * 0.38;
+    let slope = stone(x + 1.3, y - 1.0) - stone(x - 1.3, y + 1.0);
+    let layer = (y + x * 0.12 + (noise(x * 0.06 + 90.0, y * 0.06, 4096, 267) - 0.5) * 9.0).rem_euclid(9.0) < 1.0;
+    let lit = (1.0 - edge / 9.0).max(0.0) * 0.3;
+    level((0.19 + lit + slope * 2.3 - if layer { 0.13 } else { 0.0 }).clamp(0.07, 0.86))
 }
 
-/// Height of the shell over its rim.
-fn dome(x: f32) -> f32 {
-    let q = (x / SHELL.2).abs();
-    if q < 1.0 {
-        SHELL.3 * (1.0 - q.powf(2.5)).sqrt()
-    } else {
-        0.0
-    }
-}
-
-/// The village on the shell. Zero is the rim, in the middle of the shell.
-fn village(x: f32, y: f32, t: f32) -> Option<u8> {
-    // Houses: where, half the width, height of the walls, and of the roof.
-    const HOUSES: [(f32, f32, f32, f32); 8] =
-        [(-43.0, 6.0, 9.0, 7.0), (-29.0, 5.0, 14.0, 8.0), (-17.5, 6.5, 9.0, 8.0), (-5.0, 5.0, 17.0, 9.0), (6.5, 6.5, 10.0, 7.0), (33.0, 5.5, 8.0, 7.0), (43.0, 4.5, 12.0, 8.0), (52.0, 4.0, 6.0, 6.0)];
-    // The lighthouse is above all of it.
-    let m = x - 20.0;
-    let b = if m.abs() < 6.5 { y - dome(20.0) + 2.0 } else { -1.0 };
-    if (0.0..50.0).contains(&b) {
-        let wide = 5.0 - b * 0.055;
-        match () {
-            _ if b < 36.0 && m.abs() < wide => {
-                if (b < 6.0 && m.abs() < 1.5) || (m.abs() < 0.8 && (14.0..17.0).contains(&b)) || (m.abs() < 0.8 && (25.0..28.0).contains(&b)) {
-                    return Some(HOT | 14);
-                }
-                let light = 0.62 - 0.26 * m / wide;
-                return Some(level(if (b / 6.0) as i32 % 2 == 0 { light + 0.28 } else { light - 0.25 }));
-            }
-            _ if (36.0..37.6).contains(&b) => return (m.abs() < 5.4).then_some(14),
-            _ if (37.6..43.0).contains(&b) => {
-                return if m.abs() < 2.2 {
-                    Some(HOT | TOP)
-                } else if m.abs() < 3.4 {
-                    Some(HOT | 9)
-                } else {
-                    None
-                };
-            }
-            _ if (43.0..48.0).contains(&b) && m.abs() < (48.0 - b) * 0.9 => return Some(12),
-            _ if b >= 48.0 && m.abs() < 0.6 => return Some(12),
-            _ => {}
-        }
-    }
-    // A windmill at the back.
-    let hx = x + 43.0;
-    let hy = if hx.abs() < 13.0 { y - dome(-43.0) - 24.0 } else { 99.0 };
-    let far = hx.hypot(hy);
-    if far < 13.0 {
-        let a = (hy.atan2(hx) + t * 0.55).rem_euclid(PI / 2.0);
-        let off = far * a.sin();
-        if far < 1.6 || a < 1.0 && off < 0.8 || far > 3.5 && a < 1.0 && off < 3.2 && (far * 1.0).rem_euclid(2.4) < 1.2 {
-            return Some(if off < 0.8 || far < 1.6 { 15 } else { 9 });
-        }
-    }
-    for (i, (mid, half, wall, roof)) in HOUSES.iter().enumerate() {
-        // The smoke goes the furthest from it.
-        if !(-18.0..12.0).contains(&(x - mid)) {
-            continue;
-        }
-        let (m, b) = (x - mid, y - dome(mid.abs() + half) + 0.5);
-        let mill = i == 0;
-        let (wall, half) = if mill { (22.0, half - b.clamp(0.0, 22.0) * 0.09) } else { (*wall, *half) };
-        if b > 0.0 && b < wall && m.abs() < half {
-            let pane = (m.abs() - half * 0.45).abs() < 1.0 && (b - 3.0).rem_euclid(6.0) < 2.4 && b > 3.0 && b < wall - 1.0;
-            if pane {
-                return Some(if chance(i, (b / 6.0) as usize + (m > 0.0) as usize * 9, 241) > 0.2 { HOT | level(0.85 + 0.12 * (t * 1.3 + i as f32 * 2.0).sin()) } else { 2 });
-            }
-            return Some(level(0.52 - 0.17 * m / half + if half - m.abs() < 1.0 { 0.12 } else { 0.0 }));
-        }
-        let up = b - wall;
-        if (0.0..*roof).contains(&up) && m.abs() < (half + 1.6) * (1.0 - up / roof) {
-            return Some(if up < 1.0 {
-                13
-            } else if (up + m * 0.0).rem_euclid(2.0) < 1.0 {
-                4
-            } else {
-                8
-            });
-        }
-        if !mill && (up > 1.0 && up < roof + 1.5) && (m - half * 0.45).abs() < 1.1 {
-            return Some(8);
-        }
-        // Smoke goes back, for they are on their way.
-        let smoke = up - roof - 1.5;
-        if i % 3 == 1 && (0.0..24.0).contains(&smoke) {
-            let line = half * 0.45 - smoke * 0.42 - (smoke * 0.3 - t * 1.2).sin() * (0.4 + smoke * 0.08);
-            if (m - line).abs() < 0.8 + smoke * 0.08 && chance((x + 200.0) as usize, (y - t * 5.0 + 9000.0) as usize, 242) > 0.3 + smoke * 0.024 {
-                return Some(level(0.5 - smoke * 0.016));
-            }
-        }
-    }
-    // Round trees among them.
-    for (at, high, r) in [(-54.0, 8.0, 5.0), (-36.0, 7.0, 4.0), (-11.0, 7.0, 3.6), (13.0, 8.0, 4.2), (28.0, 6.0, 3.8), (59.0, 6.0, 4.0)] {
-        if (x - at).abs() > 7.0 {
-            continue;
-        }
-        let (m, b) = (x - at, y - dome(at));
-        let leaves = m.hypot(b - high) + (chance((x + 200.0) as usize, (y + 20.0) as usize, 243) - 0.5) * 1.4;
-        if leaves < r {
-            return Some(level(0.42 - 0.22 * m / r + 0.12 * (b - high) / r));
-        }
-        if (0.0..high).contains(&b) && m.abs() < 0.7 {
-            return Some(6);
-        }
-    }
-    None
-}
-
-fn turtle(g: &mut Grid, s: &Space, t: f32) {
-    let gone = t * WALK;
-    let phase = t / CYCLE;
-    // It sinks a little with every step, and leans.
-    let bob = (phase * 2.0 * TAU).sin() * 0.9;
-    let lean = (phase * TAU).sin() * 0.008;
-    let hills = |x: f32, part: f32, low: f32, more: f32, seed: u32| {
-        low + noise((x + gone * part) * 0.017 + 100.0, 0.0, 4096, seed) * more + noise((x + gone * part) * 0.06 + 100.0, 0.0, 4096, seed + 1) * more * 0.18
-    };
-    let columns: Vec<[f32; 2]> = (0..g.w).map(|i| s.at(i, 0).0).map(|x| [hills(x, 0.10, 30.0, 42.0, 244), hills(x, 0.32, 20.0, 27.0, 246)]).collect();
-    let lamp = (SHELL.0 + 20.0, SHELL.1 + bob + dome(20.0) + 38.5);
-    let beam = (t * 0.42).cos();
-    g.each(|gx, gy| {
-        let (x, y) = s.at(gx, gy);
-        if y < GROUND {
-            let deep = GROUND - y;
-            // Nearer is faster.
-            let px = x + gone * (1.0 + deep * 0.035) + 4000.0;
-            let grass = deep < 2.5 && chance(px as usize, 0, 248) > 0.55 && deep < 0.8 + 1.8 * chance(px as usize, 1, 248);
-            let stone = noise(px * 0.16, deep * 0.55, 4096, 249) > 0.76;
+/// All that is made of stone.
+fn cliff(x: f32, y: f32) -> u8 {
+    // The lighthouse, thinner towards its top.
+    let (m, up) = (x - HOUSE, y - CLIFF);
+    if (-1.0..50.0).contains(&up) {
+        let half = 9.4 - 3.6 * (up / 50.0).max(0.0).powf(0.8);
+        if m.abs() < half {
+            // Round: the light comes from the left.
+            let shade = 0.92 - 0.5 * ((m / half + 0.35).abs()).powf(1.6);
+            let door = m.abs() < 2.0 && up < 6.0;
+            let window = m.abs() < 1.1 && [17.0, 29.0, 41.0].iter().any(|w| (0.0..3.4).contains(&(up - w)));
             return match () {
-                _ if deep < 1.0 => 9,
-                _ if grass => 6,
-                _ if stone => 6,
-                _ => level(0.16 + 0.10 * noise(px * 0.05, deep * 0.5, 4096, 250) - deep * 0.004),
+                _ if door => 1,
+                _ if window => 2,
+                _ if (10.0..20.0).contains(&up) || (30.0..40.0).contains(&up) => HOT | level(shade),
+                _ => level(shade),
             };
         }
-        let mist = |low: f32, high: f32| {
-            let f = ((y - low) / (high - low)).clamp(0.0, 1.0);
-            (noise(x * 0.02 + t * 0.12 + 200.0, y * 0.09 + 20.0, 4096, 251) * 1.5 - 0.4).max(0.0) * (f * PI).sin() * 0.36
+    }
+    // The gallery, the room of the lamp and its roof.
+    if (50.0..52.0).contains(&up) && m.abs() < 8.6 {
+        return 14;
+    }
+    if (52.0..55.0).contains(&up) && m.abs() < 8.2 && (m.abs() > 7.2 || up > 54.0 || (m + 50.0).rem_euclid(3.0) < 1.0) {
+        return 7;
+    }
+    if (52.0..61.0).contains(&up) && (3.6..4.8).contains(&m.abs()) {
+        return 10;
+    }
+    if (61.0..66.0).contains(&up) && m.abs() < 6.2 * (1.0 - ((up - 61.0) / 5.4).powi(2)).sqrt() {
+        return HOT | if m < 0.0 { 13 } else { 8 };
+    }
+    if (66.0..70.0).contains(&up) && m.abs() < 0.6 {
+        return 9;
+    }
+    // Where the keeper lives.
+    let (a, b) = (x - HOUSE - 23.0, up);
+    if (-1.0..9.0).contains(&b) && a.abs() < 11.0 {
+        let pane = (2.6..6.2).contains(&b) && (-7.0..-3.4).contains(&a) || (2.6..6.2).contains(&b) && (3.4..7.0).contains(&a);
+        return if pane { HOT | TOP } else { level(0.5 - a * 0.014) };
+    }
+    if (9.0..16.0).contains(&b) && a.abs() < 13.0 - (b - 9.0) * 1.3 {
+        return if b.rem_euclid(2.0) < 1.0 { 5 } else { 3 };
+    }
+    if (12.0..19.0).contains(&b) && (5.0..8.0).contains(&a) {
+        return 7;
+    }
+    let edge = x - brink(y);
+    let top = ridge(x);
+    if edge > 0.0 && y < top && y > shore(x) {
+        let deep = top - y;
+        return match () {
+            // Grass, longer here and there.
+            _ if deep < 1.0 => 11,
+            _ if deep < 3.4 && chance((x + 900.0) as usize, 5, 268) > deep / 4.0 => 7,
+            _ => rock(x, y, edge),
         };
-        if y < columns[gx][1] {
-            return level((if columns[gx][1] - y < 1.0 { 0.34 } else { 0.17_f32 }).max(mist(14.0, 46.0)));
+    }
+    if (0.0..1.6 * chance((x + 900.0) as usize, 6, 268)).contains(&(y - top)) && x > brink(top) + 1.0 {
+        return 7;
+    }
+    for (mid, half, low, high) in STACKS {
+        let f = (y - low) / high;
+        let wide = half * (1.0 - f.clamp(0.0, 1.0).powf(1.7) * 0.75) + (noise(y * 0.4 + mid.abs(), 1.0, 4096, 269) - 0.5) * 3.0;
+        if (0.0..1.0).contains(&f) && (x - mid).abs() < wide {
+            return rock(x, y, x - mid + wide);
         }
-        if y < columns[gx][0] {
-            return level((if columns[gx][0] - y < 1.0 { 0.26 } else { 0.10_f32 }).max(mist(20.0, 72.0)));
+    }
+    0
+}
+
+fn lighthouse(g: &mut Grid, s: &Space, base: &[u8], t: f32) {
+    let w = g.w;
+    let moon = (-88.0, 122.0, 12.0);
+    let turn = (t * 0.36).cos();
+    // It is brightest when it looks at us.
+    let flash = (t * 0.36).sin().max(0.0).powi(10);
+    g.each(|gx, gy| {
+        let v = base[gy * w + gx];
+        if v > 0 {
+            return v;
         }
-        // The light at the top goes around.
-        let (dx, dy) = (x - lamp.0, y - lamp.1);
-        let far = dx.abs() / (165.0 * beam.abs()).max(1.0);
-        let lit = if (dx > 0.0) == (beam > 0.0) { (1.0 - far).max(0.0) * (1.0 - (dy - dx.abs() * 0.05).abs() / (1.4 + dx.abs() * 0.075)).max(0.0) * 0.75 } else { 0.0 };
+        let (x, y) = s.at(gx, gy);
+        if y < HORIZON {
+            let deep = HORIZON - y;
+            if deep < 1.0 {
+                return 5;
+            }
+            // Waves come in, larger the nearer they are.
+            let near = 1.0 / (1.0 + deep * 0.075);
+            let row = (deep + 2.0).ln() * 9.0;
+            let swell = noise(x * 0.16 * near + 300.0 + t * 0.10, row - t * 0.42 + 4000.0, 8192, 271);
+            let chop = noise(x * 0.5 * near + 300.0 - t * 0.2, row * 2.3 - t * 0.7 + 4000.0, 8192, 272);
+            let crest = ((swell * 0.65 + chop * 0.35 - 0.5) * 3.4).clamp(0.0, 1.0);
+            // The moon lies on the water, broken by them.
+            let path = (1.0 - (x - moon.0).abs() / (7.0 + deep * 0.55)).max(0.0);
+            return level((0.07 + crest * 0.42 + path * (crest * 0.7 + 0.1)).min(0.95));
+        }
+        let (dx, dy) = (x - HOUSE, y - LAMP);
+        let glow = (1.0 - dx.hypot(dy) / (10.0 + 26.0 * flash)).max(0.0) * (0.35 + 0.55 * flash);
+        let far = dx.abs() / (230.0 * turn.abs()).max(1.0);
+        let ray = if (dx > 0.0) == (turn > 0.0) { (1.0 - far).max(0.0) * (1.0 - dy.abs() / (1.6 + dx.abs() * 0.10)).max(0.0) * 0.8 } else { 0.0 };
+        let lit = glow.max(ray);
         if lit > 0.06 {
             return HOT | level(lit);
         }
-        star(gx, gy, t)
+        // A moon that is not full.
+        let (mx, my) = ((x - moon.0) / moon.2, (y - moon.1) / moon.2);
+        if mx.hypot(my) < 1.0 {
+            return if (mx - 0.52).hypot(my - 0.2) > 0.92 { 14 } else { 1 };
+        }
+        let cloud = noise(x * 0.013 + t * 0.012 + 300.0, y * 0.075, 4096, 273) * 0.65 + noise(x * 0.05 + t * 0.02 + 300.0, y * 0.2, 4096, 274) * 0.35;
+        let cloud = ((cloud - 0.54) * 1.6).clamp(0.0, 0.2) * ((y - HORIZON) / 24.0).min(1.0);
+        star(gx, gy, t).max(level(cloud))
     });
+    // The lamp itself.
+    s.part(g, (HOUSE - 2.6, HOUSE + 2.6), (LAMP - 2.6, LAMP + 3.0), |_, _| Some(HOT | TOP));
 
-    // Birds go along with it.
-    for i in 0..5 {
-        let (x, y) = (72.0 + [0.0, -7.0, -14.0, -6.0, -13.0][i] + (t * 0.21).sin() * 14.0, 124.0 + [0.0, 4.0, 8.0, -5.0, -10.0][i] + (t * 0.33).sin() * 4.0);
-        let flap = (t * 4.2 + i as f32 * 0.9).sin();
-        for n in -3..=3i32 {
-            s.dot(g, x + n as f32, y + n.abs() as f32 * 0.8 * flap, 11);
+    // Foam where the water meets the stone. It comes and goes with the waves.
+    let foam = |g: &mut Grid, x: f32, low: f32, i: usize| {
+        let high = 1.2 + 2.6 * (0.5 + 0.5 * (t * 0.9 + x * 0.09).sin()) * (0.4 + noise(x * 0.3 + 90.0 + t * 0.3, t * 0.25 + 9.0, 4096, 275));
+        let mut y = low - 1.6;
+        while y < low + high {
+            if chance(i, (y + t * 3.0).floor().rem_euclid(97.0) as usize, 276) > 0.3 {
+                s.dot(g, x, y, if y > low + high - 1.4 { TOP } else { 10 });
+            }
+            y += 1.0 / s.k.max(0.5);
+        }
+    };
+    for gx in 0..w {
+        let x = s.at(gx, 0).0;
+        let low = shore(x);
+        if x > brink(low.max(14.0)) - 1.0 && low > 0.0 {
+            foam(g, x, low, gx);
+        }
+        for (mid, half, low, _) in STACKS {
+            if (x - mid).abs() < half + 2.5 {
+                foam(g, x, low, gx);
+            }
         }
     }
-
-    let skin = |x: f32, y: f32, v: f32| {
-        // Wrinkles and scales, that go along with it.
-        let n = noise(x * 0.35 + 200.0, y * 0.5 + 40.0, 4096, 252);
-        level(v + (n - 0.5) * 0.34 - if (y + (x * 0.4).sin()).rem_euclid(5.0) < 1.0 { 0.12 } else { 0.0 })
-    };
-    let leg = |g: &mut Grid, hip: f32, phase: f32, light: f32| {
-        let (fx, fy) = foot(phase);
-        let (hx, hy) = (SHELL.0 + hip, SHELL.1 - 4.0 + bob);
-        let end = (hx + fx, GROUND + 4.0 + fy);
-        // The knee goes forward as the foot is lifted.
-        let knee = ((hx + end.0) / 2.0 + 2.0 + fy * 0.6, (hy + end.1) / 2.0 + fy * 0.3);
-        s.part(g, (hx - 30.0, hx + 32.0), (GROUND - 1.0, hy + 8.0), |x, y| {
-            let d = (line(x, y, (hx, hy), knee) - 10.0).min(line(x, y, knee, end) - 8.2);
-            let sole = (x - end.0 - 1.5).abs() < 11.0 && (0.0..5.0).contains(&(y - end.1 + 4.0)) && (x - end.0 - 1.5).abs() < 11.0 - (y - end.1 + 4.0) * 0.5;
-            if d > 0.0 && !sole {
-                return None;
-            }
-            let toe = y < end.1 - 1.0 && (x - end.0 - 1.5) > 0.0 && (x - end.0 - 1.5).rem_euclid(3.6) < 2.4;
-            if toe {
-                return Some(level(light + 0.42));
-            }
-            let mid = if y > knee.1 { knee.0 + (hx - knee.0) * (y - knee.1) / (hy - knee.1).max(1.0) } else { end.0 + (knee.0 - end.0) * (y - end.1) / (knee.1 - end.1).max(1.0) };
-            let edge = d > -1.1 && !sole;
-            Some(if edge { level(light + 0.26) } else { skin(x - mid, y, light - (x - mid) * 0.012) })
-        });
-    };
-    leg(g, -34.0, phase + 0.5, 0.16);
-    leg(g, 40.0, phase, 0.16);
-
-    // The tail, and the head on its long neck.
-    let tail = (phase * TAU).sin() * 2.0;
-    let back = (SHELL.0 - 62.0, SHELL.1 + bob);
-    s.part(g, (back.0 - 26.0, back.0 + 8.0), (GROUND, back.1 + 8.0), |x, y| {
-        let f = (back.0 + 4.0 - x) / 24.0;
-        let off = (y - back.1 + 2.0 + f * f * 12.0 - f * tail).abs() - 5.0 * (1.0 - f);
-        ((0.0..1.0).contains(&f) && off < 0.0).then(|| if off > -1.0 { 9 } else { skin(x, y, 0.38) })
-    });
-    let nod = (t * 0.55).sin();
-    let (hx, hy) = (SHELL.0 + 96.0 + (phase * 2.0 * TAU).cos() * 1.2, SHELL.1 + 19.0 + nod * 2.6 + bob);
-    let root = (SHELL.0 + 54.0, SHELL.1 - 2.0 + bob);
-    let bend = (SHELL.0 + 80.0, SHELL.1 + 1.0 + bob + nod);
-    s.part(g, (root.0 - 4.0, hx + 24.0), (SHELL.1 - 16.0, hy + 16.0), |x, y| {
-        let neck = (line(x, y, root, bend) - 10.5).min(line(x, y, bend, (hx - 2.0, hy - 1.0)) - 8.2);
-        let (a, b) = (x - hx, y - hy);
-        // The head, with a beak that points a little down.
-        let skull = ((a / 13.0).powi(2) + (b / 9.6).powi(2)).sqrt() - 1.0;
-        let beak = (0.0..15.5).contains(&a) && b < 7.6 - a * a * 0.024 && b > -8.6 + a * 0.12;
-        if skull < 0.0 || beak {
-            let eye = (a - 6.5).hypot(b - 2.6);
-            if eye < 3.0 {
-                // It blinks now and then.
-                let shut = (t % 6.1) < 0.18;
-                return Some(match () {
-                    _ if shut => {
-                        if (b - 2.6).abs() < 0.7 {
-                            2
-                        } else {
-                            9
-                        }
-                    }
-                    _ if eye < 1.9 => HOT | TOP,
-                    _ => 1,
-                });
-            }
-            if (b + 3.0 - (a - 8.0) * 0.10).abs() < 0.6 && a > 3.0 {
-                return Some(2);
-            }
-            let edge = !(((a + 0.8) / 13.0).powi(2) + ((b + 1.0) / 9.6).powi(2) < 1.0 || beak && b < 6.4 - a * a * 0.024 && a < 14.3) && b > 0.0;
-            return Some(if edge { 14 } else { skin(a, b, 0.56 + b * 0.018) });
+    // Now and then one breaks, and the spray flies up along the rock.
+    for (n, (x0, every)) in [(13.0, 6.3), (30.0, 8.9), (-14.0, 7.7), (74.0, 10.3)].into_iter().enumerate() {
+        let at = t + n as f32 * 2.9;
+        let (round, now) = ((at / every).floor() as usize % 4096, at.rem_euclid(every));
+        if now > 2.6 {
+            continue;
         }
-        (neck < 0.0).then(|| if neck > -1.1 { 10 } else { skin(a, b, 0.40 + b * 0.006) })
-    });
-
-    leg(g, -44.0, phase + 0.25, 0.40);
-    leg(g, 31.0, phase + 0.75, 0.40);
-
-    s.part(g, (SHELL.0 - 90.0, SHELL.0 + 80.0), (SHELL.1 - 12.0, 160.0), |px, py| {
-        let (x, y) = (px - SHELL.0, py - SHELL.1 - bob);
-        let y = y - x * lean;
-        let top = dome(x);
-        if y >= 0.0 && y < top {
-            // Plates: rows of them that follow the curve of the shell.
-            let f = y / SHELL.3;
-            let around = (x / (SHELL.2 * (1.0 - f.powf(2.0)).max(0.02).powf(0.4))).clamp(-1.0, 1.0).asin();
-            let (a, b) = (around * 2.7, f * 2.75 + 0.15);
-            let (mut one, mut two) = (9.0f32, 9.0f32);
-            let (near, up) = (a.floor() as i32, b.floor() as i32);
-            for r in up - 1..=up + 2 {
-                for c in near - 1..=near + 1 {
-                    let d = (a - c as f32 - if r % 2 == 0 { 0.0 } else { 0.5 }).hypot((b - r as f32) * 0.87);
-                    if d < one {
-                        (one, two) = (d, one);
-                    } else if d < two {
-                        two = d;
-                    }
-                }
-            }
-            let seam = (two - one) / 2.0;
-            let light = 0.40 + 0.22 * f - 0.16 * around;
-            if top - y < 2.6 {
-                // Grass on top.
-                return Some(if chance((x + 200.0) as usize, 3, 253) > (top - y) / 3.4 { 13 } else { 8 });
-            }
-            return Some(match () {
-                _ if seam < 0.045 => 1,
-                _ if seam < 0.095 => level(light + 0.34),
-                _ if seam > 0.24 && seam < 0.275 => level(light - 0.18),
-                _ => level(light),
-            });
-        }
-        if (-6.0..0.0).contains(&y) && x.abs() < SHELL.2 + 4.0 - (y + 3.0).abs() * 1.2 {
-            // The rim, with lanterns hanging from it.
-            return Some(if y > -1.2 {
-                14
-            } else if (x + 200.0).rem_euclid(9.0) < 1.0 {
-                2
-            } else {
-                level(0.52 - x * 0.002)
-            });
-        }
-        if (-10.0..-6.0).contains(&y) && x.abs() < 60.0 {
-            let a = (x + 200.0).rem_euclid(18.0);
-            if a < 3.0 && y < -7.0 {
-                return Some(HOT | level(0.85 + 0.15 * (t * 2.0 + (x / 18.0).floor() * 1.7).sin()));
-            }
-            if (1.0..2.0).contains(&a) {
-                return Some(6);
+        let from = if x0 < 0.0 { STACKS[0].2 } else { shore(x0) };
+        for i in 0..70 {
+            let (a, b) = (chance(i, round, 277) - 0.62, chance(i, round, 278));
+            let (x, y) = (x0 + a * 15.0 * now, from + (8.0 + 21.0 * b) * now - 10.5 * now * now);
+            if y > from {
+                s.dot(g, x, y, level(0.95 - now * 0.27));
             }
         }
-        village(x, y, t)
-    });
+    }
+    // Gulls over the edge of the cliff.
+    for i in 0..4 {
+        let u = t * 0.16 + i as f32 * 1.7;
+        let (x, y) = (-6.0 + 30.0 * u.sin() + i as f32 * 6.0, 92.0 + 7.0 * (u * 1.7).sin() + [0.0, 8.0, -5.0, 14.0][i]);
+        // Mostly they glide.
+        let flap = 0.5 + 0.6 * (t * 5.0 + i as f32).sin() * (t * 0.5 + i as f32 * 2.0).sin().max(0.0);
+        for k in -3..=3i32 {
+            s.dot(g, x + k as f32, y + k.abs() as f32 * 0.8 * flap, 11);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -850,22 +737,12 @@ mod tests {
     #[test]
     #[ignore = "only to see how long a picture takes"]
     fn how_long_a_picture_takes() {
-        for scene in [Scene::Cyberpunk, Scene::Turtle] {
+        for scene in [Scene::Cyberpunk, Scene::Lighthouse] {
             let (mut g, mut base) = (Grid::new(284, 160), vec![]);
             draw(scene, &mut g, &mut base, 0.0);
             let from = std::time::Instant::now();
             (1..=100).for_each(|i| draw(scene, &mut g, &mut base, i as f32 * 0.05));
             println!("{scene:?}: {:?}", from.elapsed() / 100);
         }
-    }
-    #[test]
-    fn a_foot_on_the_ground_stays_where_it_is() {
-        // While it stands, it goes back as fast as the land does.
-        for i in 0..70 {
-            let (a, b) = (foot(i as f32 / 100.0), foot((i + 1) as f32 / 100.0));
-            assert!((a.0 - b.0 - WALK * CYCLE / 100.0).abs() < 1e-3 && a.1 == 0.0);
-        }
-        // And there is no jump when it is put down.
-        assert!((foot(0.9999).0 - foot(0.0).0).abs() < 0.1);
     }
 }

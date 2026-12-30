@@ -2,7 +2,6 @@
 //!
 //! The dots are stamped from a few ready-made ones, and only where something changed, so a field that moves
 //! gently costs very little. It rests while windows cover it, while the screen is off and in battery saver.
-use crate::outside::{self, Outside};
 use crate::places;
 use crate::sights;
 use smooth_compose::dots;
@@ -62,8 +61,6 @@ pub struct Facts {
     pub now: i64,
     /// What is playing.
     pub track: Option<Track>,
-    /// What it is like outside.
-    pub out: Option<Outside>,
     /// The country, as `EARTH` counts them.
     pub home: Option<u8>,
 }
@@ -431,8 +428,7 @@ impl Show {
             Scene::Earth => self.earth(f, t),
             Scene::Moon => self.luna(t),
             Scene::Mars => self.mars(t),
-            Scene::Bridge | Scene::Cyberpunk | Scene::Turtle => places::draw(self.scene, &mut self.grid, &mut self.base, t),
-            Scene::Window => self.window(f, t),
+            Scene::Bridge | Scene::Cyberpunk | Scene::Lighthouse => places::draw(self.scene, &mut self.grid, &mut self.base, t),
             Scene::Sagrada | Scene::Fuji => self.sight(t),
             Scene::Contours => self.contours(t),
         }
@@ -906,28 +902,6 @@ impl Show {
         }
     }
 
-    /// The hills outside a window, with the weather and the light there are.
-    fn window(&mut self, f: &Facts, t: f32) {
-        let Some(o) = &f.out else { return };
-        self.say(t, [o.temp.clone(), o.town.clone()], [20, 15]);
-        // The moment everywhere, from the one here.
-        outside::draw(&mut self.grid, o, f.now - (util::local_now() - util::now()), t);
-        let (w, h) = (self.grid.w as f32, self.grid.h as f32);
-        let k = h.min(w * 9.0 / 16.0) / 160.0;
-        let there = self.arrived(t);
-        let (a, b) = (&self.lines[0], &self.lines[1]);
-        let size = if a.h > 7 || k < 0.8 { 1 } else { 2 };
-        let right = (w / 2.0 + 118.0 * k) as i32;
-        let y = ((h - 160.0 * k) / 2.0 + 18.5 * k) as i32;
-        // It is written on the glass, so whatever is behind makes room.
-        for (l, x, y, k, v) in [(a, right - a.w * size, y, size, TOP), (b, right - b.w, y + a.h * size + 5, 1, 10)] {
-            for o in 0..9 {
-                l.draw(&mut self.grid, x + o % 3 - 1, y + o / 3 - 1, k, |_, _| Some(0));
-            }
-            l.draw(&mut self.grid, x, y, k, |x, y| there(x, y).then_some(v));
-        }
-    }
-
     fn contours(&mut self, t: f32) {
         let (w, h) = (self.grid.w, self.grid.h);
         let band = |x: usize, y: usize| {
@@ -1116,7 +1090,6 @@ pub struct Order {
     pub h24: bool,
     pub language: &'static str,
     pub home: Option<u8>,
-    pub out: Option<Outside>,
     /// What is playing, if a wallpaper shows it.
     pub track: Option<Track>,
     /// Only those with a wallpaper of ours.
@@ -1227,7 +1200,7 @@ fn run(from: Receiver<Order>) {
                 look = now + Duration::from_secs(3);
             }
         }
-        let facts = Facts { name: order.name.clone(), h24: order.h24, now: util::local_now(), track: order.track.clone(), home: order.home, out: order.out.clone() };
+        let facts = Facts { name: order.name.clone(), h24: order.h24, now: util::local_now(), track: order.track.clone(), home: order.home };
         // Whoever wants no movement gets a picture in which everything has arrived.
         let t = if order.still { 4.0 } else { (now - begin).as_secs_f32() };
         if let Some(show) = shared.as_mut().filter(|_| screens.iter().any(|s| s.seen && s.due <= now)) {
@@ -1263,7 +1236,7 @@ fn run(from: Receiver<Order>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const ALL: [Scene; 17] = [
+    const ALL: [Scene; 16] = [
         Scene::Greeting,
         Scene::Clock,
         Scene::Dial,
@@ -1278,20 +1251,12 @@ mod tests {
         Scene::Fuji,
         Scene::Bridge,
         Scene::Cyberpunk,
-        Scene::Turtle,
-        Scene::Window,
+        Scene::Lighthouse,
         Scene::Contours,
     ];
 
     fn facts() -> Facts {
-        Facts {
-            name: "Ada".into(),
-            h24: true,
-            now: Date::new(2026, 5, 14).at(16 * 60 + 29) + 20,
-            track: None,
-            home: EARTH.coded("ES"),
-            out: Some(Outside { sky: smooth_core::feeds::Sky::Partly, wind: 9.0, temp: "17°".into(), town: "Palma".into(), lat: 39.6, lon: 2.6 }),
-        }
+        Facts { name: "Ada".into(), h24: true, now: Date::new(2026, 5, 14).at(16 * 60 + 29) + 20, track: None, home: EARTH.coded("ES") }
     }
 
     #[test]
