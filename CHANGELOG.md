@@ -5,30 +5,17 @@ those who use Matrix: what they will notice, in plain words.
 
 ## 0.8.1
 
-- Matrix busca las versiones nuevas en su dirección actual, `github.com/ne0kx/matrix`. Quien tenga la 0.8.0 debe descargar esta a mano: la anterior no puede actualizarse sola.
-
-Para instalarla, descarga `Instalar-Matrix.exe` y ábrelo. Necesita Windows 11 de 64 bits. El programa no está firmado, así que Windows puede avisar de que no reconoce la aplicación. Para seguir: *Más información* y *Ejecutar de todas formas*.
+- Matrix looks for new versions at its new address. If you have 0.8.0, download this one by hand: 0.8.0 cannot update itself.
 
 ## 0.8.0
 
-La primera versión de Matrix para descargar. Es un fork de [Smooth](https://github.com/fursonek/smooth) 0.7.2, de fursonek y colaboradores.
+The first version of Matrix to download. A fork of [Smooth](https://github.com/fursonek/smooth) 0.7.2.
 
-### Lo que añade Matrix
-
-- Un diseño de puntos propio para la barra, los paneles y las cifras.
-- Diecisiete fondos de escritorio animados. Uno puede extenderse por todas las pantallas.
-- Spotify en el panel de la música: listas, biblioteca y búsqueda. Requiere Spotify Premium.
-- Un elemento para Discord, con tu foto, el micrófono y los auriculares.
-- Ventanas que se pegan: se mueven, se redimensionan y se minimizan juntas.
-- Un campo de búsqueda en la barra, y elementos propios para la música, el temporizador y el portapapeles.
-- El color de acento y la tipografía que quieras.
-- Catalán.
-
-### Instalarlo
-
-- Descarga `Instalar-Matrix.exe` y ábrelo. Necesita Windows 11 de 64 bits.
-- El programa no está firmado, así que Windows puede avisar de que no reconoce la aplicación. Para seguir: *Más información* y *Ejecutar de todas formas*. Las sumas de comprobación están en `SHA256SUMS.txt`.
-- `matrix.exe` es el mismo programa. Lo usan las actualizaciones.
+- A look of its own, drawn in dots.
+- Seventeen live wallpapers.
+- Spotify and Discord on the bar.
+- Windows that stick together.
+- Any accent colour and font.
 
 ## 0.6.0
 

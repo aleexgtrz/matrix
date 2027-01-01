@@ -33,7 +33,7 @@ fn found(start: PathBuf, pid: u32) -> PathBuf {
     }
     util::process_path(pid).map_or(start, PathBuf::from)
 }
-/// Whoever gets a file called "Instalar Matrix.exe" only has to open it.
+/// Whoever gets a file called "Install-Matrix.exe" only has to open it.
 pub fn meant() -> bool {
     exe().file_stem().is_some_and(|n| is_installer(&n.to_string_lossy()))
 }
