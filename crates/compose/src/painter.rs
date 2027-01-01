@@ -53,6 +53,8 @@ pub struct Shared {
     /// Figures of equal width, so clocks and percentages do not wobble.
     tabular: IDWriteTypography,
     widths: RefCell<Widths>,
+    /// What can be chosen as a typeface, once somebody asked.
+    families: RefCell<Option<Rc<[String]>>>,
     /// Texts that did not fit where they were drawn, once somebody asked for them.
     cut: RefCell<Option<std::collections::BTreeSet<String>>>,
 }
@@ -71,6 +73,7 @@ impl Shared {
                 tabular,
                 widths: Default::default(),
                 cut: Default::default(),
+                families: Default::default(),
                 formats: Default::default(),
                 family: Default::default(),
                 shrink: std::cell::Cell::new(1.0),
@@ -106,6 +109,42 @@ impl Shared {
             let mut c = None;
             let (mut i, mut ok) = (0, BOOL(0));
             self.dwrite.GetSystemFontCollection(&mut c, false).is_ok() && c.is_some_and(|c: IDWriteFontCollection| c.FindFamilyName(&HSTRING::from(name), &mut i, &mut ok).is_ok()) && ok.as_bool()
+        }
+    }
+    /// The installed typefaces that can write, by name.
+    pub fn families(&self) -> Rc<[String]> {
+        self.families.borrow_mut().get_or_insert_with(|| self.installed().unwrap_or_default().into()).clone()
+    }
+    /// Look again the next time: one may have been installed since.
+    pub fn forget_families(&self) {
+        *self.families.borrow_mut() = None;
+    }
+    fn installed(&self) -> Result<Vec<String>> {
+        unsafe {
+            let mut c = None;
+            self.dwrite.GetSystemFontCollection(&mut c, true)?;
+            let Some(c): Option<IDWriteFontCollection> = c else { return Ok(vec![]) };
+            let name = |i: u32| -> Result<Option<String>> {
+                let f = c.GetFontFamily(i)?;
+                let font = f.GetFirstMatchingFont(DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL)?;
+                // Nobody can read an interface made of pictures.
+                if font.IsSymbolFont().as_bool() || !font.HasCharacter('a' as u32)?.as_bool() {
+                    return Ok(None);
+                }
+                let names = f.GetFamilyNames()?;
+                let (mut at, mut there) = (0, BOOL(0));
+                names.FindLocaleName(w!("en-us"), &mut at, &mut there)?;
+                let at = if there.as_bool() { at } else { 0 };
+                let mut text = vec![0u16; names.GetStringLength(at)? as usize + 1];
+                names.GetString(at, &mut text)?;
+                text.pop();
+                Ok(Some(String::from_utf16_lossy(&text)))
+            };
+            // Names with an at sign are the same typefaces turned on their side.
+            let mut all: Vec<String> = (0..c.GetFontFamilyCount()).filter_map(|i| name(i).ok().flatten()).filter(|n| !n.starts_with('@')).collect();
+            all.sort_by_key(|n| n.to_lowercase());
+            all.dedup();
+            Ok(all)
         }
     }
     fn format(&self, size: f32, weight: u16, align: Align, wrap: bool, icon: bool) -> Result<IDWriteTextFormat> {
@@ -450,6 +489,22 @@ impl<'a> Painter<'a> {
             let Ok(l) = sh.dwrite.CreateTextLayout(&utf, &f, a.w, a.h) else { return };
             let _ = l.SetTypography(&sh.tabular, DWRITE_TEXT_RANGE { startPosition: 0, length: utf.len() as u32 });
             self.dc.DrawTextLayout(v2(a.x, a.y), &l, &b, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT | D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        }
+    }
+    /// A line in another typeface than the chosen one, to show what it is like.
+    pub fn specimen(&self, s: &str, family: &str, a: Rect, size: f32, col: Color) {
+        if !self.sees(a) {
+            return;
+        }
+        let Some(b) = self.brush(col) else { return };
+        unsafe {
+            let d = &self.gfx.shared.dwrite;
+            let Ok(f) = d.CreateTextFormat(&HSTRING::from(family), None, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("")) else { return };
+            let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            let utf: Vec<u16> = s.encode_utf16().collect();
+            let Ok(l) = d.CreateTextLayout(&utf, &f, a.w, a.h) else { return };
+            self.dc.DrawTextLayout(v2(a.x, a.y), &l, &b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
     }
     pub fn measure(&self, s: &str, size: f32, weight: u16) -> f32 {

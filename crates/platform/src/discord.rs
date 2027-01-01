@@ -1,27 +1,27 @@
 //! The microphone and the headphones of Discord, through the pipe its app listens on.
 //!
-//! Discord asks its user once whether we may. What it gives us then is kept encrypted for this Windows account.
+//! Discord asks its user once whether we may; what it gives us then is kept by `login`.
 //! Nothing but the picture and the permission goes over the network, and only to Discord.
 use crate::image::{self, Pixels};
+use crate::login::{self, Desk, Keys};
 use crate::{util, web, Post};
 use serde_json::{json, Value};
-use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 use std::sync::Arc;
 use std::time::Duration;
 use windows::core::*;
 use windows::Win32::Foundation::*;
-use windows::Win32::Security::Cryptography::*;
 use windows::Win32::Storage::FileSystem::*;
 use windows::Win32::System::Pipes::PeekNamedPipe;
 use windows::Win32::System::Threading::*;
 use windows::Win32::System::IO::*;
 
-/// Our own registration with Discord. It is no secret.
-const CLIENT: &str = "1587814206781259849";
+const FILE: &str = "discord.key";
 const TOKEN: &str = "https://discord.com/api/oauth2/token";
 /// It has to be one of those in the registration, though nothing ever goes there.
-const BACK: &str = "http://127.0.0.1";
+pub const BACK: &str = "http://127.0.0.1";
+/// Where registrations are made.
+pub const DASHBOARD: &str = "https://discord.com/developers/applications";
 /// How often to look whether Discord has been started.
 const AGAIN: Duration = Duration::from_secs(5);
 /// No message of theirs is anywhere near as long.
@@ -232,79 +232,6 @@ fn frame(b: &mut Vec<u8>) -> std::result::Result<Option<(u32, Vec<u8>)>, ()> {
     Ok(Some((op, body)))
 }
 
-/// What Discord gave us instead of a password.
-#[derive(Clone, Debug, PartialEq)]
-struct Keys {
-    access: String,
-    refresh: String,
-    until: i64,
-}
-fn kept() -> PathBuf {
-    util::data_dir().join("discord.key")
-}
-fn crypt(b: &[u8], lock: bool) -> Option<Vec<u8>> {
-    let from = CRYPT_INTEGER_BLOB { cbData: b.len() as u32, pbData: b.as_ptr() as _ };
-    let mut to = CRYPT_INTEGER_BLOB::default();
-    unsafe {
-        if lock {
-            CryptProtectData(&from, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut to).ok()?;
-        } else {
-            CryptUnprotectData(&from, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut to).ok()?;
-        }
-        let out = std::slice::from_raw_parts(to.pbData, to.cbData as usize).to_vec();
-        let _ = LocalFree(Some(HLOCAL(to.pbData as _)));
-        Some(out)
-    }
-}
-impl Keys {
-    fn load() -> Option<Keys> {
-        let v: Value = serde_json::from_slice(&crypt(&std::fs::read(kept()).ok()?, false)?).ok()?;
-        Some(Keys { access: v["access"].as_str()?.into(), refresh: v["refresh"].as_str()?.into(), until: v["until"].as_i64()? })
-    }
-    fn save(&self) {
-        let v = json!({"access": self.access, "refresh": self.refresh, "until": self.until}).to_string();
-        if let Some(b) = crypt(v.as_bytes(), true) {
-            let _ = std::fs::write(kept(), b);
-        }
-    }
-    fn read(answer: &str, now: i64) -> Option<Keys> {
-        let v: Value = serde_json::from_str(answer).ok()?;
-        Some(Keys { access: v["access_token"].as_str()?.into(), refresh: v["refresh_token"].as_str()?.into(), until: now + v["expires_in"].as_i64()? })
-    }
-    /// `None` if Discord says no; an error if it could not be asked.
-    fn ask(form: &str) -> Result<Option<Keys>> {
-        match web::post(TOKEN, form) {
-            Ok(b) => {
-                let k = Keys::read(&b, util::now());
-                if let Some(k) = &k {
-                    k.save();
-                }
-                Ok(k)
-            }
-            Err(e) if web::refused(&e) => Ok(None),
-            Err(e) => Err(e),
-        }
-    }
-    fn renew(&self) -> Result<Option<Keys>> {
-        Keys::ask(&format!("client_id={CLIENT}&grant_type=refresh_token&refresh_token={}", smooth_core::search::encode(&self.refresh)))
-    }
-}
-
-/// Letters for bytes, as they may stand in an address.
-fn letters(b: &[u8]) -> String {
-    const ALL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    let mut out = String::new();
-    for c in b.chunks(3) {
-        let v = (0..3).fold(0u32, |v, i| v << 8 | *c.get(i).unwrap_or(&0) as u32);
-        (0..=c.len()).for_each(|i| out.push(ALL[(v >> (18 - 6 * i) & 63) as usize] as char));
-    }
-    out
-}
-fn sum(b: &[u8]) -> Option<[u8; 32]> {
-    let mut sum = [0u8; 32];
-    unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, b, &mut sum) }.is_ok().then_some(sum)
-}
-
 /// Where the picture of a user is. Those without one have one of six that Discord draws.
 fn picture_of(user: &Value) -> Option<String> {
     let id = user["id"].as_str()?.parse::<u64>().ok()?;
@@ -341,6 +268,8 @@ fn follow(pipe: &Pipe, room: &str, on: bool) {
 }
 
 struct Talk {
+    /// The registration of the user with Discord.
+    desk: Desk,
     post: Post<Option<Me>>,
     rx: Receiver<Cmd>,
     bell: Arc<Bell>,
@@ -366,11 +295,11 @@ impl Talk {
         let mut me: Option<Me> = None;
         let mut told: Option<Me> = None;
         let mut proof = String::new();
-        let mut keys = Keys::load();
+        let mut keys = Keys::load(&self.desk);
         let mut renewed = false;
         let mut own = String::new();
         let mut room: Option<String> = None;
-        if !pipe.send(0, json!({"v": 1, "client_id": CLIENT}).to_string().as_bytes()) {
+        if !pipe.send(0, json!({"v": 1, "client_id": self.desk.client}).to_string().as_bytes()) {
             return Ok(());
         }
         let hello = |pipe: &Pipe, k: &Keys| pipe.call(json!({"nonce": "in", "cmd": "AUTHENTICATE", "args": {"access_token": k.access}}));
@@ -412,7 +341,7 @@ impl Talk {
                             me = Some(Me { name: name.into(), picture: self.picture.as_ref().map(|p| p.1.clone()), access: Access::Needed, muted: false, deaf: false, room: false, talking: false });
                             // A day before it ends is a good time for a new one.
                             if let Some(k) = keys.clone().filter(|k| k.until < util::now() + 86_400) {
-                                match k.renew() {
+                                match k.renew(&self.desk) {
                                     Ok(new) => (keys, renewed) = (new, true),
                                     Err(_) if k.until > util::now() => {}
                                     Err(_) => return Ok(()),
@@ -429,14 +358,7 @@ impl Talk {
                         }
                         ("AUTHORIZE", _) => {
                             let code = data["code"].as_str().filter(|_| !wrong);
-                            let form = code.map(|c| {
-                                format!(
-                                    "client_id={CLIENT}&grant_type=authorization_code&code={}&code_verifier={proof}&redirect_uri={}",
-                                    smooth_core::search::encode(c),
-                                    smooth_core::search::encode(BACK)
-                                )
-                            });
-                            keys = form.and_then(|f| Keys::ask(&f).ok().flatten());
+                            keys = code.and_then(|c| Keys::first(&self.desk, &smooth_core::search::encode(c), &proof, BACK).ok().flatten());
                             match &keys {
                                 Some(k) => {
                                     renewed = true;
@@ -447,7 +369,7 @@ impl Talk {
                         }
                         ("AUTHENTICATE", _) if wrong => {
                             // It may have been taken back, or only be too old.
-                            let new = keys.take().filter(|_| !renewed).map(|k| k.renew());
+                            let new = keys.take().filter(|_| !renewed).map(|k| k.renew(&self.desk));
                             renewed = true;
                             match new {
                                 Some(Ok(Some(k))) => {
@@ -457,7 +379,7 @@ impl Talk {
                                 }
                                 Some(Err(_)) => return Ok(()),
                                 _ => {
-                                    let _ = std::fs::remove_file(kept());
+                                    self.desk.forget();
                                 }
                             }
                         }
@@ -495,11 +417,9 @@ impl Talk {
                 Heard::Message(..) => return Ok(()),
             }
             if beg {
-                let mut b = [0u8; 48];
-                let ok = unsafe { BCryptGenRandom(None, &mut b, BCRYPT_USE_SYSTEM_PREFERRED_RNG) }.is_ok();
-                proof = letters(&b);
-                if let Some(sum) = sum(proof.as_bytes()).filter(|_| ok) {
-                    let args = json!({"client_id": CLIENT, "scopes": ["rpc", "rpc.voice.read", "rpc.voice.write"], "code_challenge": letters(&sum), "code_challenge_method": "S256"});
+                if let Some((own, shown)) = login::proof() {
+                    proof = own;
+                    let args = json!({"client_id": self.desk.client, "scopes": ["rpc", "rpc.voice.read", "rpc.voice.write"], "code_challenge": shown, "code_challenge_method": "S256"});
                     if pipe.call(json!({"nonce": "ask", "cmd": "AUTHORIZE", "args": args})) {
                         me.iter_mut().for_each(|m| m.access = Access::Asking);
                     }
@@ -513,11 +433,17 @@ impl Talk {
     }
 }
 
-/// `ask`: have Discord ask its user for the permission, if there is none yet.
-pub fn start(post: Post<Option<Me>>, ask: bool) -> Option<Remote> {
+/// The permission is not wanted any more.
+pub fn forget() {
+    Desk { file: FILE, token: TOKEN, client: String::new() }.forget();
+}
+
+/// `client`: the registration of the user. `ask`: have Discord ask its user for the permission, if there is none yet.
+pub fn start(client: String, post: Post<Option<Me>>, ask: bool) -> Option<Remote> {
     let bell = Arc::new(Bell::new(false).ok()?);
     let (tx, rx) = channel();
-    let mut t = Talk { post, rx, bell: bell.clone(), ask, picture: None };
+    let desk = Desk { file: FILE, token: TOKEN, client };
+    let mut t = Talk { desk, post, rx, bell: bell.clone(), ask, picture: None };
     util::thread("discord", move || loop {
         if let Some(p) = Pipe::open().filter(|p| p.alive()) {
             let over = t.talk(p).is_err();
@@ -577,23 +503,9 @@ mod tests {
         assert!(!m.talking, "nobody hears a microphone that is off");
     }
     #[test]
-    fn the_proof_is_written_as_discord_reads_it() {
-        // The example of RFC 7636.
-        assert_eq!(letters(&sum(b"dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk").unwrap()), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
-        assert_eq!(letters(&[0; 48]).len(), 64);
-    }
-    #[test]
     fn pictures_come_only_from_discord() {
         assert_eq!(picture_of(&json!({"id": "80351110224678912", "avatar": "a_12f"})).unwrap(), "https://cdn.discordapp.com/avatars/80351110224678912/a_12f.png?size=128");
         assert!(picture_of(&json!({"id": "80351110224678912", "avatar": "../../x"})).unwrap().contains("/embed/avatars/"));
         assert!(picture_of(&json!({"id": "x"})).is_none());
-    }
-    #[test]
-    fn what_is_kept_cannot_be_read_as_it_is() {
-        let b = crypt(b"secret", true).unwrap();
-        assert!(!b.windows(6).any(|w| w == b"secret"));
-        assert_eq!(crypt(&b, false).unwrap(), b"secret");
-        let k = Keys::read(r#"{"access_token":"a","refresh_token":"b","expires_in":10}"#, 5).unwrap();
-        assert_eq!(k, Keys { access: "a".into(), refresh: "b".into(), until: 15 });
     }
 }

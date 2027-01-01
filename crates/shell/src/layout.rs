@@ -196,9 +196,25 @@ pub fn middle(ctx: Ctx, s: (f32, f32)) -> Rect {
     rect(((ctx.w - s.0) / 2.0).round(), ((ctx.h - s.1) / 2.0 - 12.0).max(MARGIN).round(), s.0, s.1)
 }
 
+/// Where a window of ours has been put, but never out of reach.
+pub fn put(ctx: Ctx, s: (f32, f32), x: f32, y: f32) -> Rect {
+    let keep = |v: f32, room: f32| v.min(room - MARGIN).max(MARGIN).round();
+    rect(keep(x, ctx.w - s.0), keep(y, ctx.h - s.1), s.0, s.1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_window_stays_within_reach() {
+        let (ctx, _) = screen(1600.0, 900.0);
+        let at = |x, y| (put(ctx, (1000.0, 620.0), x, y).x, put(ctx, (1000.0, 620.0), x, y).y);
+        assert_eq!(at(200.0, 100.0), (200.0, 100.0));
+        assert_eq!(at(-500.0, -500.0), (MARGIN, MARGIN));
+        assert_eq!(at(5000.0, 5000.0), (600.0 - MARGIN, 280.0 - MARGIN));
+        // One larger than the screen still shows its beginning.
+        assert_eq!(put(ctx, (1700.0, 950.0), 50.0, 50.0).x, MARGIN);
+    }
     use smooth_compose::Gfx;
     fn screen(w: f32, h: f32) -> (Ctx, State) {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };

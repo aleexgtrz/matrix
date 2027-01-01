@@ -1,6 +1,6 @@
 //! Where pictures come from. A key is an app id, a path, or one of these prefixes.
 use smooth_platform::image::Pixels;
-use smooth_platform::{apps, image, wins};
+use smooth_platform::{apps, image, spotify, web, wins};
 use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
 
 /// Pixels of an app icon; depends on how fine the screens are.
@@ -12,6 +12,9 @@ pub const FACE: &str = "face:";
 /// Pictures to look at closely: only a few of them are kept.
 pub const BIG: &str = "big:";
 
+/// Pictures of lists and songs, by their address at Spotify.
+pub const ART: &str = "art:";
+
 /// Slow; runs on a worker thread. `window` is one of the app's, if it has any.
 pub fn load(key: &str, window: Option<isize>) -> Option<Pixels> {
     if let Some(p) = key.strip_prefix("preview:") {
@@ -19,6 +22,9 @@ pub fn load(key: &str, window: Option<isize>) -> Option<Pixels> {
     }
     if let Some(p) = key.strip_prefix(BIG) {
         return image::load(p, crate::jobs::BIG).ok().or_else(|| apps::preview(p, 256));
+    }
+    if let Some(u) = key.strip_prefix(ART) {
+        return Some(u).filter(|u| spotify::is_picture(u)).and_then(|u| image::decode(&web::fetch(u, 2 << 20, |_| {}).ok()?, 128).ok());
     }
     if let Some(p) = key.strip_prefix(FACE) {
         return image::load(p, 128).ok();

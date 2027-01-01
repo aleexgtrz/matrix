@@ -3,7 +3,6 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::{Painter, Shared};
 use smooth_compose::Align;
-use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{DiskShows, Island};
 use smooth_core::date::{countdown, minutes, Date};
@@ -163,15 +162,10 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
                     format!("{}: {}. {}", t.note.app, t.note.title, t.note.body),
                     match &t.to {
                         To::Sender => Act::NoteOpen(t.note.id),
-                        To::Thread(id) => Act::Agent(id.clone()),
                         To::Update => Act::Open(What::Update),
                     },
                 )
             }
-            Pill::Agents => match st.busy_agents()[..] {
-                [a] => (format!("{}: {}", a.title, doing(a.phase)), Act::Agent(a.id.clone())),
-                _ => ("T3 Code".into(), st.t3().map_or(Act::Toggle(What::Home), |a| Act::App(a.id.clone()))),
-            },
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
             Pill::Code => (format!("{}: {}", tr("Copy"), st.code.as_ref()?.digits), Act::CopyCode),
             Pill::Media => (playing(st)?, Act::Toggle(What::Home)),
@@ -558,16 +552,6 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     f.gap(5.0);
 }
 
-/// What an agent is up to.
-pub fn doing(p: Phase) -> &'static str {
-    match p {
-        Phase::Question => tr("Waiting for your answer"),
-        Phase::Approval => tr("Waiting for your permission"),
-        Phase::Failed => tr("Stopped by an error"),
-        Phase::Done => tr("Finished"),
-        Phase::Working | Phase::Idle => tr("At work"),
-    }
-}
 pub fn first_name(st: &State) -> &str {
     if st.cfg.general.name.is_empty() {
         st.user.split(' ').next().unwrap_or("")
@@ -633,7 +617,6 @@ fn music(f: &mut Flow, st: &State) {
 fn discord(f: &mut Flow, st: &State) {
     use smooth_platform::discord::{Access, Cmd};
     let c = f.c;
-    let Some((me, picture)) = &st.discord else { return };
     let spot = |ui: &mut Ui, r: Rect, label: &str, detail: &str, act: Act| {
         let s = ui.spot(r, label, INNER, act);
         s.alt = Act::Open(What::Menu(Menu::Bar));
@@ -641,6 +624,22 @@ fn discord(f: &mut Flow, st: &State) {
         s.tip = Some(label.into());
     };
     let side = f.h - 12.0;
+    let Some((me, picture)) = &st.discord else {
+        // Without a registration it would never come, so it says what is missing.
+        if st.cfg.accounts.discord().is_none() {
+            let from = f.x;
+            f.gap(12.0);
+            f.text("Discord", 13.0, 400, c.dim);
+            f.gap(8.0);
+            f.text(tr("Connect"), 13.0, 400, c.text);
+            f.gap(12.0);
+            let r = rect(from + 3.0, 4.0, f.x - from - 6.0, f.h - 8.0);
+            if let Some(ui) = f.ui.as_mut() {
+                spot(ui, r, tr("Connect"), "Discord", Act::Open(What::Settings(Page::Links)));
+            }
+        }
+        return;
+    };
     f.gap(6.0);
     f.add(side, |ui, r| {
         let r = r.center(side, side);
@@ -733,32 +732,6 @@ fn pill(f: &mut Flow, st: &State) {
     let c = f.c;
     match st.pill() {
         Pill::Idle => {}
-        Pill::Agents => {
-            let list = st.busy_agents();
-            let Some(a) = list.first() else { return };
-            let waits = a.phase.waits();
-            f.gap(11.0);
-            f.add(26.0, |ui, r| match st.t3() {
-                Some(a) => ui.picture(&IconRef::App(a.id.clone()), r.center(26.0, 26.0)),
-                None => ui.p.icon(g::CODE, r, 16.0, c.dim),
-            });
-            f.gap(10.0);
-            let n = list.len() as u64;
-            let title = match n {
-                1 => a.title.clone(),
-                _ if waits => plural(n, "agent waits for you", "agents wait for you"),
-                _ => plural(n, "agent at work", "agents at work"),
-            };
-            let w = f.sh.measure(&title, 13.0, 600, None).0.ceil() + 2.0;
-            f.add(w.clamp(60.0, 230.0), |ui, r| {
-                if n > 1 {
-                    return ui.text(&title, r, 13.0, 600, if waits { c.warn } else { c.text });
-                }
-                ui.text(&title, line(r, 0), 13.0, 600, c.text);
-                ui.text(doing(a.phase), line(r, 1), 11.5, 400, if waits { c.warn } else { c.dim });
-            });
-            f.gap(18.0);
-        }
         Pill::Media => music(f, st),
         Pill::Timer => timer(f, st),
         Pill::Toast => {

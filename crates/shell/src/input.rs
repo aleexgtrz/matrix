@@ -41,6 +41,8 @@ pub enum Grab {
     Island(Island),
     /// A window hanging on the pointer by its picture.
     Window,
+    /// The settings, and where on them they were taken hold of.
+    Settings(f32, f32),
 }
 
 /// Pointer travel that turns a click into a drag.
@@ -108,6 +110,9 @@ impl App {
         if matches!(self.grab, Grab::Window) {
             return self.haul();
         }
+        if let Grab::Settings(gx, gy) = self.grab {
+            return self.move_settings(gx, gy);
+        }
         self.at_the_edge(n);
         let (x, y) = self.screens[n].desktop_point(sx, sy);
         match &self.grab {
@@ -165,7 +170,7 @@ impl App {
             }
             Grab::Slide(s, r, thick) => {
                 let (s, r, thick) = (s.clone(), *r, *thick);
-                self.slide(&s, r, thick, x);
+                self.slide(&s, r, thick, x, y);
             }
             Grab::Text(f, slot) => {
                 let (f, slot) = (*f, *slot);
@@ -176,7 +181,33 @@ impl App {
                 let i = *i;
                 self.drag_island(n, i, x);
             }
-            Grab::Window => {}
+            Grab::Window | Grab::Settings(..) => {}
+        }
+    }
+    /// The settings go where the pointer goes, to other screens as well.
+    fn move_settings(&mut self, gx: f32, gy: f32) {
+        let Some(was) = self.shown.panel.as_ref().map(|p| p.monitor) else { return };
+        let id = util::monitor_at(self.last.0, self.last.1);
+        let Some(n) = self.screens.iter().position(|s| s.m.id == id).or_else(|| self.screens.iter().position(|s| s.m.id == was)) else { return };
+        let id = self.screens[n].m.id;
+        let (x, y) = self.screens[n].desktop_point(self.last.0, self.last.1);
+        self.shown.put = Some((id, x - gx, y - gy));
+        if id != was {
+            self.shown.panel.iter_mut().for_each(|p| p.monitor = id);
+            self.st.monitor = id;
+            // The window it came from may go away with the bar.
+            win::capture(Some(self.screens[n].input));
+            self.dirty |= topic::VIEW;
+        } else if self.dirty == 0 && self.screens[n].carry_settings(&self.st, self.motion, &self.shown).is_err() {
+            self.dirty |= topic::VIEW;
+        }
+    }
+    /// They stay where they are, and clicks have to find them there.
+    fn drop_settings(&mut self) {
+        self.dirty |= topic::VIEW;
+        let there = self.shown.panel.as_ref().and_then(|p| self.screens.iter().find(|s| s.m.id == p.monitor)).map(|s| s.input);
+        if let Some(h) = there.filter(|h| wins::foreground() != *h) {
+            self.keep_open(h);
         }
     }
 
@@ -370,6 +401,12 @@ impl App {
                 self.open_menu(What::Menu(Menu::Bar), self.screens[n].m.id, x, y);
             } else {
                 self.set_field(self.home_field());
+                // Like any other window, but by every part where there is nothing to press.
+                if let (Slot::Sheet, Button::Left, Some(What::Settings(_)), Some(s)) = (slot, button, self.panel(), self.screens[n].surface(slot)) {
+                    let grip = (x - s.rect.x, y - s.rect.y);
+                    win::capture(Some(h));
+                    self.grab = Grab::Settings(grip.0, grip.1);
+                }
             }
             return;
         };
@@ -390,7 +427,7 @@ impl App {
         self.grab = match (&spot.act, button) {
             (Act::Slide(s), Button::Left) => {
                 let thick = spot.r.h > 26.0;
-                self.slide(s, r, thick, x);
+                self.slide(s, r, thick, x, y);
                 Grab::Slide(s.clone(), r, thick)
             }
             (Act::Field(f), Button::Left) => {
@@ -491,6 +528,7 @@ impl App {
                 self.dirty |= topic::VIEW;
             }
             Grab::Window => self.drop_window(),
+            Grab::Settings(..) => self.drop_settings(),
             _ => {}
         }
         // What was pressed may have taken the bar off this screen.
@@ -522,16 +560,31 @@ impl App {
                 self.shown.cargo = None;
                 self.dirty |= topic::VIEW;
             }
+            Grab::Settings(..) => self.drop_settings(),
             Grab::Text(..) => {}
         }
     }
 
-    fn slide(&mut self, s: &Slide, r: Rect, thick: bool, x: f32) {
+    fn slide(&mut self, s: &Slide, r: Rect, thick: bool, x: f32, y: f32) {
+        if *s == Slide::Shade {
+            let at = |v: f32| v.clamp(0.0, 1.0);
+            return self.mix((self.st.mix.0, at((x - r.x) / r.w), 1.0 - at((y - r.y) / r.h)));
+        }
         let v = if thick { (x - r.x - r.h / 2.0) / (r.w - r.h) } else { (x - r.x) / r.w };
         self.slide_to(s, v.clamp(0.0, 1.0));
     }
+    /// Another accent, at once.
+    fn mix(&mut self, mix: (f32, f32, f32)) {
+        self.mixed(mix);
+        let hex = smooth_core::color::Color::from_hsv(mix.0, mix.1, mix.2).hex();
+        self.set(|c| c.look.accent = hex);
+    }
     pub fn slide_to(&mut self, s: &Slide, v: f32) {
+        let (hue, sat, val) = self.st.mix;
         match s {
+            Slide::Shade => self.mix((hue, v, val)),
+            // All the way round would be the beginning again.
+            Slide::Hue => self.mix((v * 359.9, sat, val)),
             Slide::Volume => {
                 if self.st.sound.muted && v > 0.0 {
                     let _ = self.to.audio.send(audio::Cmd::ToggleMute);
@@ -668,6 +721,7 @@ impl App {
         match self.panel()? {
             What::Start | What::Find => Some(Field::Search),
             What::Clips => Some(Field::Clips),
+            What::Widget(Island::Music) if self.st.music.shelf == Some(Shelf::Search) && self.st.music.inside.is_none() => Some(Field::Songs),
             _ => None,
         }
     }
@@ -699,10 +753,11 @@ impl App {
         self.dirty |= topic::EDIT;
     }
     /// The field on the bar works like a panel of its own: it takes the keyboard, and gives it back.
+    /// Fields of a panel that has grown out of its island are on the bar, too, but have nothing to do with the search.
     fn find_on_bar(&mut self, n: usize, slot: Slot) {
         let monitor = self.screens[n].m.id;
         let there = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Find && p.monitor == monitor);
-        if matches!(slot, Slot::Bar(_)) && !there {
+        if slot == Slot::Bar(Island::Search) && !there {
             self.open(What::Find, Some(monitor), None);
         }
     }
@@ -751,7 +806,7 @@ impl App {
         self.st.drafts[&f].text != before
     }
     pub fn ime(&mut self, ime: win::Ime) {
-        if self.shown.menu.is_some() {
+        if self.shown.menu.is_some() && self.st.field != Some(Field::Accent) {
             return;
         }
         if self.st.field.is_none() {
@@ -785,7 +840,7 @@ impl App {
         if self.key_used || c.is_control() || win::held(VK_CONTROL) && !win::held(VK_MENU) {
             return;
         }
-        if self.shown.menu.is_some() {
+        if self.shown.menu.is_some() && self.st.field != Some(Field::Accent) {
             return;
         }
         if self.st.field.is_none() {
@@ -808,6 +863,13 @@ impl App {
             Field::Town => self.later(Tick::Towns, 350),
             Field::Filter => self.filter_switcher(),
             Field::Clips => self.first_clip(),
+            Field::Songs => self.later(Tick::Songs, 350),
+            Field::Accent => {
+                if let Some(c) = smooth_core::color::Color::parse(self.st.draft(f)) {
+                    self.st.mix = c.hsv();
+                    self.set(|cfg| cfg.look.accent = c.hex());
+                }
+            }
             _ => {}
         }
     }
@@ -840,7 +902,7 @@ impl App {
             }
             VK_ESCAPE => {
                 match self.st.field {
-                    Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips) => {
+                    Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips | Field::Songs) => {
                         self.st.drafts.insert(f, TextBox::default());
                         self.dirty |= topic::EDIT;
                         self.edited(f);

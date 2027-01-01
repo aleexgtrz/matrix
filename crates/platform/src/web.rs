@@ -31,6 +31,20 @@ pub fn get(url: &str) -> Result<String> {
 pub fn post(url: &str, form: &str) -> Result<String> {
     ask(url, Some(form), LIMIT, |_| {}).map(|b| String::from_utf8_lossy(&b).into_owned())
 }
+/// What a server says, and whether it is pleased: 200 and the like.
+pub struct Reply {
+    pub code: u32,
+    pub body: String,
+}
+/// Speak to an interface that wants to know who we are. An error only if there was no answer at all.
+pub fn call(verb: &str, url: &str, key: &str, json: Option<&str>) -> Result<Reply> {
+    if key.contains(['\r', '\n']) {
+        return Err(E_INVALIDARG.into());
+    }
+    let kind = if json.is_some() { "\r\nContent-Type: application/json" } else { "" };
+    let (code, body) = send(verb, url, &format!("Authorization: Bearer {key}{kind}"), json.unwrap_or("").as_bytes(), false, LIMIT, |_| {})?;
+    Ok(Reply { code, body: String::from_utf8_lossy(&body).into_owned() })
+}
 /// The server has understood, and does not want to.
 pub fn refused(e: &Error) -> bool {
     [400, 401, 403].iter().any(|c| e.code() == status(*c))
@@ -47,7 +61,15 @@ fn status(code: u32) -> HRESULT {
 pub fn fetch(url: &str, limit: usize, so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
     ask(url, None, limit, so_far)
 }
-fn ask(url: &str, form: Option<&str>, limit: usize, mut so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
+fn ask(url: &str, form: Option<&str>, limit: usize, so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
+    let (verb, head) = if form.is_some() { ("POST", "Content-Type: application/x-www-form-urlencoded") } else { ("GET", "") };
+    match send(verb, url, head, form.unwrap_or("").as_bytes(), true, limit, so_far)? {
+        (200, b) => Ok(b),
+        (code, _) => Err(Error::new(status(code), format!("HTTP {code}"))),
+    }
+}
+/// `follow`: go where the server points to. Never with something in `head` that is meant for this one only.
+fn send(verb: &str, url: &str, head: &str, body: &[u8], follow: bool, limit: usize, mut so_far: impl FnMut(usize)) -> Result<(u32, Vec<u8>)> {
     unsafe {
         let wide: Vec<u16> = url.encode_utf16().collect();
         // A length of 0 tells WinHTTP to look for a terminating NUL, which wide does not have.
@@ -69,20 +91,15 @@ fn ask(url: &str, form: Option<&str>, limit: usize, mut so_far: impl FnMut(usize
         WinHttpSetTimeouts(s.0, 5000, 5000, 5000, 10000)?;
         // No compression: with it, reading fails on some machines, and the documents are small.
         let c = Handle::new(WinHttpConnect(s.0, &host, u.nPort, 0))?;
-        let r = Handle::new(WinHttpOpenRequest(c.0, if form.is_some() { w!("POST") } else { w!("GET") }, &path, None, None, std::ptr::null(), WINHTTP_FLAG_SECURE))?;
-        match form {
-            Some(f) => {
-                let kind: Vec<u16> = "Content-Type: application/x-www-form-urlencoded".encode_utf16().collect();
-                WinHttpSendRequest(r.0, Some(&kind), Some(f.as_ptr() as _), f.len() as u32, f.len() as u32, 0)?;
-            }
-            None => WinHttpSendRequest(r.0, None, None, 0, 0, 0)?,
+        let r = Handle::new(WinHttpOpenRequest(c.0, &HSTRING::from(verb), &path, None, None, std::ptr::null(), WINHTTP_FLAG_SECURE))?;
+        if !follow {
+            WinHttpSetOption(Some(r.0), WINHTTP_OPTION_REDIRECT_POLICY, Some(&WINHTTP_OPTION_REDIRECT_POLICY_NEVER.to_ne_bytes()))?;
         }
+        let head: Vec<u16> = head.encode_utf16().collect();
+        WinHttpSendRequest(r.0, (!head.is_empty()).then_some(&head[..]), (!body.is_empty()).then_some(body.as_ptr() as _), body.len() as u32, body.len() as u32, 0)?;
         WinHttpReceiveResponse(r.0, std::ptr::null_mut())?;
         let (mut code, mut n) = (0u32, 4u32);
         WinHttpQueryHeaders(r.0, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, None, Some(&mut code as *mut _ as _), &mut n, std::ptr::null_mut())?;
-        if code != 200 {
-            return Err(Error::new(status(code), format!("HTTP {code}")));
-        }
         let mut out = vec![];
         let mut b = [0u8; 16384];
         loop {
@@ -94,7 +111,7 @@ fn ask(url: &str, form: Option<&str>, limit: usize, mut so_far: impl FnMut(usize
             out.extend_from_slice(&b[..n as usize]);
             so_far(out.len());
         }
-        Ok(out)
+        Ok((code, out))
     }
 }
 

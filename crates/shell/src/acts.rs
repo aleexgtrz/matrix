@@ -11,7 +11,7 @@ use smooth_core::removal::Remove;
 use smooth_core::stash::StashKind;
 use smooth_core::store::{OwnEvent, Todo};
 use smooth_core::{quickadd, Rect};
-use smooth_platform::{apps, audio, clipboard, media, net, notify, power, taskbar, tray, util, wins};
+use smooth_platform::{apps, audio, clipboard, media, net, notify, power, spotify, taskbar, tray, util, wins};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::RECT;
 
@@ -154,6 +154,28 @@ impl App {
                     d.send(c);
                 }
             }
+            Act::Spotify(c) => {
+                if c == spotify::Cmd::More {
+                    // Gone at once, so that nobody asks twice.
+                    self.st.music.page.iter_mut().for_each(|p| (p.next, p.trouble) = (None, None));
+                    self.dirty |= topic::SPOTIFY;
+                }
+                if let Some(to) = &self.to.spotify {
+                    let _ = to.send(c);
+                }
+            }
+            Act::Shelf(s) => {
+                let m = &mut self.st.music;
+                let shut = m.shelf == Some(s) && m.inside.is_none();
+                (m.shelf, m.inside) = ((!shut).then_some(s), None);
+                self.set_field((!shut && s == Shelf::Search).then_some(Field::Songs));
+                self.turn_page();
+            }
+            Act::Inside(i) => {
+                self.st.music.inside = i;
+                self.set_field(None);
+                self.turn_page();
+            }
             Act::Skip(s) => {
                 if let Some(t) = &mut self.st.track {
                     (t.position, t.at) = (t.after(s as f64), Instant::now());
@@ -212,15 +234,6 @@ impl App {
                     self.st.todos.remove(i);
                 }
                 self.todos_changed();
-            }
-            Act::Agent(id) => {
-                if self.st.toast.as_ref().is_some_and(|t| t.to == To::Thread(id.clone())) {
-                    self.st.toast = None;
-                    self.dirty |= topic::NOTES;
-                }
-                if let Some(link) = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::link(&r, &id)) {
-                    self.act(Act::Url(link), at);
-                }
             }
             Act::NoteOpen(id) => {
                 let note = self.st.notes.iter().find(|n| n.id == id).or(self.st.toast.as_ref().map(|t| &t.note)).cloned();
@@ -391,7 +404,10 @@ impl App {
             }
             Act::Copy(t) => {
                 if self.copy(&t) {
-                    self.close(true);
+                    // Whoever sets something up needs what comes next on that page.
+                    if !matches!(self.panel(), Some(What::Settings(_))) {
+                        self.close(true);
+                    }
                     self.say(tr("Copied"), &t);
                 }
             }
@@ -415,6 +431,10 @@ impl App {
                     self.dirty |= topic::UPDATE;
                     crate::update::fetch(&self.link, r, self.run.trial);
                 }
+            }
+            Act::TakeAccent => {
+                self.taking_accent = true;
+                crate::pick::colour(&self.link);
             }
             Act::ColorPicker => {
                 self.close(false);
@@ -543,6 +563,7 @@ impl App {
         };
         match f {
             Field::Search | Field::Filter | Field::Clips => {}
+            Field::Songs => self.later(Tick::Songs, 0),
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
                 // On another day's page a day has to be named only to mean a different one.
@@ -600,7 +621,9 @@ impl App {
                     });
                 }
             }
-            Field::Name | Field::Font | Field::Github => self.set_field(None),
+            // The colour is there already.
+            Field::Accent => self.close_menu(),
+            Field::Name | Field::Github | Field::SpotifyId | Field::DiscordId => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -609,7 +632,12 @@ impl App {
         let t = self.st.draft(f).trim().to_string();
         match f {
             Field::Name => self.set(|c| c.general.name = t),
-            Field::Font => self.set(|c| c.look.font = t),
+            Field::Accent => {
+                let now = self.st.pal.accent.hex();
+                self.st.drafts.insert(f, TextBox::new(&now));
+            }
+            Field::SpotifyId => self.set(|c| c.accounts.spotify = t),
+            Field::DiscordId => self.set(|c| c.accounts.discord = t),
             Field::Github => {
                 // A pasted address of the profile is fine too.
                 let name = t.trim_end_matches('/').rsplit(['/', '@']).next().unwrap_or("").to_string();
@@ -623,9 +651,14 @@ impl App {
     pub fn picked(&mut self, p: Option<(smooth_core::color::Color, i32, i32, bool)>) {
         self.shown.picker = None;
         self.dirty |= topic::VIEW;
-        let Some((c, x, y, taken)) = p else { return };
+        let Some((c, x, y, taken)) = p else {
+            self.taking_accent = false;
+            return;
+        };
         let hex = c.hex();
-        if taken {
+        if taken && std::mem::take(&mut self.taking_accent) {
+            self.set(|c| c.look.accent = hex);
+        } else if taken {
             self.copy(&hex);
             self.keep(StashKind::Text(hex.clone()));
             self.say(tr("Copied"), &hex);

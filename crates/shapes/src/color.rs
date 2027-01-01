@@ -62,6 +62,14 @@ impl Color {
         let m = l - c / 2.0;
         Color { r: r + m, g: g + m, b: b + m, a: 1.0 }
     }
+    /// Hue in degrees, saturation and value: how a picker lays colours out.
+    pub fn hsv(self) -> (f32, f32, f32) {
+        let (mx, mn) = (self.r.max(self.g).max(self.b), self.r.min(self.g).min(self.b));
+        (self.hsl().0, if mx > 0.0 { (mx - mn) / mx } else { 0.0 }, mx)
+    }
+    pub fn from_hsv(h: f32, s: f32, v: f32) -> Color {
+        Color::from_hsl(h, 1.0, 0.5).mix(Color::WHITE, 1.0 - s).mix(Color::BLACK, 1.0 - v)
+    }
     pub fn hex(self) -> String {
         let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
         format!("#{:02x}{:02x}{:02x}", q(self.r), q(self.g), q(self.b))
@@ -214,6 +222,8 @@ mod tests {
         for c in [0x336699, 0xffcc00, 0x10ff80, 0x7f7f7f, 0xd76689] {
             let (h, s, l) = rgb(c).hsl();
             assert_eq!(Color::from_hsl(h, s, l).hex(), rgb(c).hex());
+            let (h, s, v) = rgb(c).hsv();
+            assert_eq!(Color::from_hsv(h, s, v).hex(), rgb(c).hex());
         }
     }
     #[test]

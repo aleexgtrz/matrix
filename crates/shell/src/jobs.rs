@@ -1,5 +1,4 @@
 //! Work done away from the interface: files, network, pictures. Each job sends its result back.
-use smooth_core::agents::Agent;
 use smooth_core::color::Color;
 use smooth_core::date::{self, Date};
 use smooth_core::feeds::{self, Town, Weather};
@@ -24,6 +23,7 @@ pub enum Msg {
     Track(Option<os::media::Track>),
     Players(Vec<os::media::Player>),
     Discord(Option<os::discord::Me>),
+    Spotify(os::spotify::News),
     Levels([f32; os::audio::BANDS]),
     Voice([f32; os::audio::BANDS]),
     Sound(os::audio::Sound),
@@ -60,8 +60,6 @@ pub enum Msg {
     Fetched(f32),
     /// It is in place, or what went wrong.
     Updated(Result<(), String>),
-    /// The threads of T3 Code, if they could be read.
-    Agents(Option<Vec<Agent>>),
     /// A small picture of the desktop, its colour, and blurred ones for glass, by screen.
     Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
     ChosenIcon(String, String),
@@ -361,14 +359,6 @@ pub fn github(link: &Link, user: &str) {
         if let Ok(t) = os::web::get(&url) {
             link.send(Msg::Github(feeds::contributions(&t)));
         }
-    });
-}
-
-pub fn agents(link: &Link) {
-    let link = link.clone();
-    thread("agents", move || {
-        let rows = os::agents::root().and_then(|r| os::agents::read(&r));
-        link.send(Msg::Agents(rows.map(|r| smooth_core::agents::agents(&r))));
     });
 }
 

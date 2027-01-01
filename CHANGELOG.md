@@ -183,7 +183,6 @@ The first version to download, and the first that can replace itself with the ne
 - Smooth looks for new versions. The pill says when there is one, a click shows what is new, and one more click brings it. If the
   new version does not start, the old one takes its place again.
 - Windows can be moved by dragging their preview out of the bar, also to another screen.
-- The agents of T3 Code can speak up in the pill when they need an answer. It is off until you switch it on under Notifications.
 - Apps found by searching can be pinned to Start.
 
 ### Better

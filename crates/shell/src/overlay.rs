@@ -70,6 +70,13 @@ pub fn panel_owner(w: &What) -> Option<Island> {
         _ => None,
     }
 }
+/// Where the settings are on a screen: where they have been put, if that was there.
+fn settings_at(ctx: Ctx, s: (f32, f32), shown: &Shown) -> Rect {
+    match shown.put.filter(|p| p.0 == ctx.monitor) {
+        Some((_, x, y)) => layout::put(ctx, s, x, y),
+        None => layout::middle(ctx, s),
+    }
+}
 pub fn in_the_middle(w: &What) -> bool {
     matches!(w, What::Settings(_) | What::Welcome(_) | What::Switcher | What::Walls)
 }
@@ -126,6 +133,8 @@ pub struct Shown {
     /// An island under the pointer while it is being dragged, and the pointer's place.
     pub held: Option<(Island, f32)>,
     pub cargo: Option<Cargo>,
+    /// Where the settings have been put: the screen, and the corner on it. Until then they are in the middle.
+    pub put: Option<(isize, f32, f32)>,
 }
 
 /// The layers of a screen, from the top.
@@ -466,6 +475,7 @@ impl Overlay {
             let s = views::size(st, &sh, cx.ctx, &p.what);
             match &p.what {
                 What::Walls => layout::foot(st, cx.ctx, s),
+                What::Settings(_) => settings_at(cx.ctx, s, shown),
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.
@@ -513,6 +523,15 @@ impl Overlay {
         }
         self.mask(st);
         Ok(())
+    }
+
+    /// The settings follow the pointer, and nothing else has changed.
+    pub fn carry_settings(&mut self, st: &State, motion: Motion, shown: &Shown) -> Result<()> {
+        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let Some(s) = self.sheet.as_mut().filter(|s| matches!(s.what, What::Settings(_))) else { return Ok(()) };
+        let what = s.what.clone();
+        let r = settings_at(self.ctx, (s.rect.w, s.rect.h), shown);
+        s.update(&cx, &what, r, 0, None)
     }
 
     /// The picture of a carried window, if any of it is on this screen.

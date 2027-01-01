@@ -27,7 +27,8 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Search => (g::SEARCH, tr("Start and search")),
         Page::Alerts => (g::BELL, tr("Notifications")),
         Page::Keys => (g::KEYBOARD, tr("Shortcuts")),
-        Page::Feeds => (g::GLOBE, tr("Weather and accounts")),
+        Page::Feeds => (g::GLOBE, tr("Weather and calendars")),
+        Page::Links => (g::LINK, tr("Connections")),
         Page::Privacy => (g::SHIELD, tr("Privacy")),
         Page::About => (g::INFO, tr("About")),
     }
@@ -229,7 +230,8 @@ fn rows(l: &mut List, p: Page) {
                 l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);
             }
             accent(l);
-            l.field(tr("Typeface"), tr("Name of an installed font; empty for the system one"), Field::Font, "Cascadia Mono");
+            let font = super::menu::font(st, l.ui.p.shared());
+            l.select(tr("Typeface"), "", if font.is_empty() { tr("Automatic") } else { &font }, 190.0, Menu::Fonts);
             l.toggle(tr("Icons without colour"), "", cfg.look.grey_icons, |c| c.look.grey_icons ^= true);
             l.section(tr("Motion"));
             l.pick(tr("Character"), "", picks!(cfg.look.style, look.style; tr("Springy") => MotionStyle::Springy, tr("Calm") => MotionStyle::Calm));
@@ -320,12 +322,6 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("For how long"), "", picks!(cfg.alerts.seconds, alerts.seconds; tr("4 s") => 4, tr("6 s") => 6, tr("10 s") => 10, tr("20 s") => 20));
             l.toggle(tr("Offer login codes"), tr("A code from a message is one click from the clipboard"), cfg.alerts.codes, |c| c.alerts.codes ^= true);
             l.toggle(tr("Screenshots"), tr("They wait in the pill for a moment, to be dragged where you need them"), cfg.alerts.shots, |c| c.alerts.shots ^= true);
-            l.section("T3 Code");
-            l.pick(
-                tr("Agents"),
-                if smooth_platform::agents::root().is_some_and(|r| r.is_dir()) { tr("The pill tells, a click opens the thread") } else { tr("T3 Code is not on this computer") },
-                picks!(cfg.alerts.agents, alerts.agents; tr("Off") => Agents::Off, tr("When needed") => Agents::Needed, tr("Also when done") => Agents::All),
-            );
             l.section(tr("From other programs"));
             for id in &cfg.alerts.muted {
                 let k = id.clone();
@@ -395,8 +391,25 @@ fn rows(l: &mut List, p: Page) {
                 );
             }
             l.field(tr("Add a calendar"), tr("Private .ics address from Google, Outlook or Apple"), Field::Calendar, "https://…");
-            l.section(tr("Accounts"));
-            l.field("GitHub", tr("Shows public contributions of this user"), Field::Github, tr("User name"));
+        }
+        Page::Links => {
+            use smooth_platform::{discord, spotify};
+            l.section("Spotify");
+            account(l, cfg.accounts.spotify().is_some(), &cfg.accounts.spotify, Field::SpotifyId, spotify::DASHBOARD, spotify::BACK, tr("Tick Web API; it takes Spotify Premium"));
+            if cfg.accounts.spotify().is_some() {
+                match st.music.access {
+                    spotify::Access::Given => l.button(tr("Connected"), &st.music.who, tr("Disconnect"), Act::Spotify(spotify::Cmd::Disconnect)),
+                    spotify::Access::Asking => l.button(tr("Allow it in the browser"), "", tr("Connect"), Act::Spotify(spotify::Cmd::Connect)),
+                    spotify::Access::Needed => l.button(tr("Not connected yet"), "", tr("Connect"), Act::Spotify(spotify::Cmd::Connect)),
+                }
+            }
+            l.section("Discord");
+            account(l, cfg.accounts.discord().is_some(), &cfg.accounts.discord, Field::DiscordId, discord::DASHBOARD, discord::BACK, tr("Under OAuth2, switch on Public Client"));
+            if cfg.accounts.discord().is_some() {
+                l.toggle(tr("Show on the bar"), "", cfg.bar.order.contains(&Island::Discord), |c| c.bar.toggle(Island::Discord));
+            }
+            l.section("GitHub");
+            l.field(tr("User name"), tr("Shows public contributions of this user"), Field::Github, "");
         }
         Page::Privacy => {
             l.toggle(tr("Remember what I copy"), tr("Passwords from password managers are always skipped"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
@@ -424,13 +437,33 @@ fn rows(l: &mut List, p: Page) {
     }
 }
 
+/// The registration of the user with somebody: how to get one until it is there, and then only which one it is.
+fn account(l: &mut List, there: bool, id: &str, f: Field, page: &str, back: &str, hint: &str) {
+    if !there {
+        l.button(tr("Create your app"), hint, tr("Open"), Act::Url(page.into()));
+        l.button(tr("Redirect address"), back, tr("Copy"), Act::Copy(back.into()));
+    }
+    l.field("Client ID", if there || id.is_empty() { "" } else { tr("That is not a Client ID") }, f, "");
+}
+
 fn accent(l: &mut List) {
     let st = l.ui.st;
     let cur = st.cfg.look.accent.clone();
-    let Some(q) = l.row(tr("Accent"), tr("Automatic follows the wallpaper"), 321.0) else { return };
+    let Some(q) = l.row(tr("Accent"), tr("Automatic follows the wallpaper"), 352.0) else { return };
     let c = l.ui.c;
     let choices = ["", "windows", smooth_core::config::SIGNAL, "#f4f3ef", "#a0a0a0", "#facc15", "#4ade80", "#2dd4bf", "#7aa2f7", "#f472b6"];
     let mut x = q.right();
+    // The last one is whatever one likes.
+    let own = smooth_core::color::Color::parse(&cur).filter(|_| !choices.contains(&cur.as_str()));
+    let r = rect(x - 28.0, q.cy() - 13.0, 26.0, 26.0);
+    x -= 31.0;
+    let hues: Vec<_> = (0..=6).map(|i| (i as f32 / 6.0, smooth_core::color::Color::from_hsv(i as f32 * 60.0, 0.8, 1.0))).collect();
+    l.ui.p.fill_gradient(r.inset(3.0, 3.0), 10.0, &hues, true);
+    if let Some(own) = own {
+        l.ui.p.circle(r.cx(), r.cy(), 7.5, own);
+        l.ui.p.ring(r.cx(), r.cy(), 12.6, 1.8, 1.0, c.text, c.text);
+    }
+    l.ui.spot(r, tr("Another colour"), 13.0, Act::Open(What::Menu(Menu::Accent))).role = Role::Radio(own.is_some());
     for hex in choices.iter().rev() {
         let r = rect(x - 28.0, q.cy() - 13.0, 26.0, 26.0);
         x -= 31.0;

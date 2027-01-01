@@ -9,9 +9,8 @@ use crate::update::Answer;
 use crate::views::topic;
 use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
-use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Theme};
+use smooth_core::config::{Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Theme};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::release::{Memory, News, Version};
@@ -21,7 +20,7 @@ use smooth_core::tray_menu::{self, Foreground, MenuFocus};
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Speed, Style};
 use smooth_platform as os;
-use smooth_platform::{audio, discord, keys, media, net, notify, power, taskbar, tray, util, wins};
+use smooth_platform::{audio, discord, keys, media, net, notify, power, spotify, taskbar, tray, util, wins};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -66,11 +65,12 @@ pub enum Tick {
     Apps,
     Files,
     Towns,
+    /// Nobody has typed anything into the search of Spotify for a moment.
+    Songs,
     Rescan,
     Weather,
     Calendars,
     Github,
-    Agents,
     /// Is there a new version?
     Update,
     /// What an update has left behind can go.
@@ -126,6 +126,8 @@ pub struct Services {
     pub net: Sender<net::Cmd>,
     /// While it is on the bar.
     pub discord: Option<discord::Remote>,
+    /// While there is a registration.
+    pub spotify: Option<Sender<spotify::Cmd>>,
     /// While something needs them.
     pub notes: Option<Sender<notify::Cmd>>,
     pub light: Sender<power::Cmd>,
@@ -171,8 +173,8 @@ pub struct App {
     walls: HashMap<isize, Rc<Bitmap>>,
     /// The moving wallpaper.
     desk: crate::wall::Desk,
-    /// When T3 Code last wrote something.
-    agents_at: Option<(u64, std::time::SystemTime)>,
+    /// The colour being picked from the screen is for the accent.
+    pub taking_accent: bool,
     // The pointer and the keyboard.
     pub hover: Option<(isize, Slot, Option<Place>)>,
     /// Where it is, on which input window.
@@ -248,6 +250,10 @@ pub fn file(name: &str) -> PathBuf {
     util::data_dir().join(name)
 }
 
+/// The registration with Discord, if it is needed.
+fn discord_id(c: &Config) -> Option<String> {
+    c.accounts.discord().filter(|_| c.bar.order.contains(&Island::Discord)).map(Into::into)
+}
 fn power_source_changed(before: Option<power::Battery>, after: Option<power::Battery>) -> bool {
     before.map(|b| (b.plugged, b.saver)) != after.map(|b| (b.plugged, b.saver))
 }
@@ -274,7 +280,8 @@ impl App {
             audio: audio::start(link.post(Msg::Sound)),
             media: media::start(link.post(Msg::Track), link.post(Msg::Players)),
             net: net::start(link.post(Msg::Net)),
-            discord: st.cfg.bar.order.contains(&Island::Discord).then(|| discord::start(link.post(Msg::Discord), false)).flatten(),
+            discord: discord_id(&st.cfg).and_then(|id| discord::start(id, link.post(Msg::Discord), false)),
+            spotify: st.cfg.accounts.spotify().map(|id| spotify::start(id.into(), link.post(Msg::Spotify))),
             notes: st.cfg.reads_notifications().then(|| notify::start(link.post(Msg::Notes))),
             light: power::brightness(link.post(Msg::Screens)),
             power: power::schemes(link.post(Msg::Schemes)),
@@ -299,7 +306,7 @@ impl App {
             lister: wins::Lister::default(),
             walls: HashMap::new(),
             desk: Default::default(),
-            agents_at: None,
+            taking_accent: false,
             hover: None,
             pointer: None,
             last: (0, 0),
@@ -362,7 +369,7 @@ impl App {
         a.wallpaper();
         a.power();
         let now = Instant::now();
-        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Agents, Tick::Look] {
+        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Look] {
             a.at(t, now);
         }
         a.arrived();
@@ -685,6 +692,7 @@ impl App {
                     jobs::towns(&self.link, &q);
                 }
             }
+            Tick::Songs => self.look_up(),
             Tick::Rescan => {
                 let cmd = match self.panel() {
                     Some(What::Quick(Quick::Wifi)) => net::Cmd::Scan,
@@ -712,18 +720,6 @@ impl App {
                     jobs::github(&self.link, &self.st.cfg.feeds.github);
                     self.after(Tick::Github, 60 * 60_000);
                 }
-            }
-            Tick::Agents if self.st.cfg.alerts.agents != Agents::Off => {
-                let now = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::stamp(&r));
-                if now != self.agents_at {
-                    self.agents_at = now;
-                    jobs::agents(&self.link);
-                }
-                self.after(Tick::Agents, 2000);
-            }
-            Tick::Agents => {
-                (self.agents_at, self.st.agents) = (None, None);
-                self.dirty |= topic::APPS | topic::PILL;
             }
             Tick::Update => {
                 if self.st.cfg.general.updates && !self.st.update.busy() {
@@ -978,7 +974,29 @@ impl App {
                 });
                 self.dirty |= topic::DISCORD;
             }
+            Msg::Spotify(n) => {
+                let m = &mut st.music;
+                match n {
+                    spotify::News::Access(a, who) => {
+                        (m.access, m.who) = (a, who);
+                        if a != spotify::Access::Given {
+                            (m.shelf, m.inside, m.page) = (None, None, None);
+                        }
+                    }
+                    spotify::News::Page(p) => {
+                        if st.music_ask().as_ref() == Some(&p.ask) {
+                            (st.music.page, st.music.asked) = (Some(p), false);
+                        }
+                    }
+                    spotify::News::Trouble(t) => self.say("Spotify", crate::views::music::trouble(t)),
+                }
+                self.dirty |= topic::SPOTIFY;
+            }
             Msg::Track(t) => {
+                // Another player has nothing to do with the lists of this one.
+                if t.as_ref().is_some_and(|t| !spotify::plays(&t.app)) {
+                    (st.music.shelf, st.music.inside, st.music.page) = (None, None, None);
+                }
                 let new = t.as_ref().and_then(|t| t.cover.clone());
                 match new {
                     Some(p) => {
@@ -1193,11 +1211,6 @@ impl App {
                 }
                 self.st.update.stage = Stage::Failed(e);
                 self.dirty |= topic::UPDATE;
-            }
-            Msg::Agents(now) => {
-                if now != st.agents {
-                    self.agents(now);
-                }
             }
             Msg::Wallpaper(small, accent, blurred) => {
                 st.wallpaper = Some(Bitmap::new(small.w, small.h, small.bgra));
@@ -1782,6 +1795,11 @@ impl App {
                 }
             }
             What::Clips => self.open_clips(),
+            What::Widget(Island::Music) => {
+                let m = &mut self.st.music;
+                (m.shelf, m.inside, m.page) = (None, None, None);
+                self.st.drafts.insert(Field::Songs, TextBox::default());
+            }
             What::Home => {
                 self.st.day = self.st.today();
                 self.st.now = util::local_now();
@@ -1811,13 +1829,28 @@ impl App {
             }
             What::Settings(_) => {
                 let c = &self.st.cfg;
-                for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
+                for (f, t) in [(Field::Name, &c.general.name), (Field::Github, &c.feeds.github), (Field::SpotifyId, &c.accounts.spotify), (Field::DiscordId, &c.accounts.discord)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
                 self.st.autostart = crate::install::autostart();
             }
             _ => {}
         }
+    }
+    /// Another part of Spotify is to be seen.
+    pub fn turn_page(&mut self) {
+        self.st.music.page = None;
+        self.look_up();
+    }
+    /// Ask Spotify for what is to be seen. Until it comes, what was found before stays.
+    fn look_up(&mut self) {
+        let ask = self.st.music_ask();
+        self.st.music.asked = ask.is_some();
+        match (ask, &self.to.spotify) {
+            (Some(a), Some(to)) => drop(to.send(spotify::Cmd::Open(a))),
+            _ => self.st.music.page = None,
+        }
+        self.dirty |= topic::SPOTIFY;
     }
     /// The bar waits a little when something on it closes: often the next thing to open is right there.
     fn linger(&mut self, monitor: isize) {
@@ -1907,14 +1940,34 @@ impl App {
         if let Some(p) = self.shown.menu.take() {
             self.linger(p.monitor);
             self.show_focus(None);
+            if self.st.field == Some(Field::Accent) {
+                self.set_field(None);
+            }
             self.dirty |= topic::VIEW;
         }
+    }
+    /// The accent in the picker is another one now.
+    pub fn mixed(&mut self, mix: (f32, f32, f32)) {
+        self.st.mix = mix;
+        self.st.drafts.insert(Field::Accent, TextBox::new(&smooth_core::color::Color::from_hsv(mix.0, mix.1, mix.2).hex()));
+        self.dirty |= topic::EDIT;
     }
     pub fn open_menu(&mut self, what: What, monitor: isize, x: f32, y: f32) {
         self.clear_tray_menu();
         self.shown.tip = None;
         self.cancel(Tick::Tip);
         self.show_focus(None);
+        match &what {
+            What::Menu(Menu::Fonts) => {
+                self.gfx.shared.forget_families();
+                self.reveal = true;
+            }
+            What::Menu(Menu::Accent) => {
+                self.set_field(None);
+                self.mixed(self.st.pal.accent.hsv());
+            }
+            _ => {}
+        }
         self.shown.menu = Some(Panel { what, monitor, from: rect(x, y, 0.0, 0.0) });
         self.dirty |= topic::VIEW;
         if !self.run.hands_off {
@@ -1965,10 +2018,6 @@ impl App {
         let again = self.said.0 == text && self.said.1.elapsed() < Duration::from_secs(4);
         self.said = (text, Instant::now());
         if again || self.told_by_shot(&n.aumid) {
-            return;
-        }
-        // The agents of T3 Code are told about by `agents`, which knows the thread.
-        if self.st.cfg.alerts.agents != Agents::Off && self.st.t3().is_some_and(|a| a.id == self.st.sender(&n)) {
             return;
         }
         let secs = Duration::from_secs(self.st.cfg.alerts.seconds as u64);
@@ -2077,25 +2126,6 @@ impl App {
                     self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, link: None });
                 }
             }
-        }
-    }
-    /// Agents have moved on. What matters most is told, unless the user is looking at T3 Code anyway.
-    fn agents(&mut self, now: Option<Vec<Agent>>) {
-        let was = std::mem::replace(&mut self.st.agents, now);
-        self.dirty |= topic::APPS | topic::PILL;
-        let (Some(was), Some(now)) = (was, &self.st.agents) else { return };
-        let mut news = smooth_core::agents::news(&was, now);
-        news.retain(|a| a.phase.wanted(self.st.cfg.alerts.agents));
-        let Some(a) = news.into_iter().max_by_key(|a| (a.phase.waits(), a.phase == Phase::Failed)).cloned() else { return };
-        let app = self.st.t3().map_or(String::new(), |a| a.id.clone());
-        let looking = !app.is_empty() && self.st.owner.get(&self.st.active) == Some(&app);
-        if looking || self.quiet() {
-            return;
-        }
-        let body = [crate::views::bar::doing(a.phase), a.project.as_str()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" · ");
-        self.say(&a.title, &body);
-        if let Some(t) = &mut self.st.toast {
-            (t.note.app, t.note.aumid, t.to) = ("T3 Code".into(), app, To::Thread(a.id));
         }
     }
     // New versions.
@@ -2251,14 +2281,21 @@ impl App {
             self.st.notes.clear();
             self.st.notes_denied = false;
         }
-        let discord = now.bar.order.contains(&Island::Discord);
-        if discord != self.to.discord.is_some() {
+        if discord_id(&was) != discord_id(&now) {
+            self.to.discord = None;
+            if was.accounts.discord != now.accounts.discord {
+                discord::forget();
+            }
             // Whoever has just put it there expects to be asked.
-            self.to.discord = discord.then(|| discord::start(self.link.post(Msg::Discord), true)).flatten();
+            self.to.discord = discord_id(&now).and_then(|id| discord::start(id, self.link.post(Msg::Discord), true));
             self.st.discord = None;
         }
-        if was.alerts.agents != now.alerts.agents {
-            self.after(Tick::Agents, 0);
+        if was.accounts.spotify() != now.accounts.spotify() {
+            if let Some(old) = self.to.spotify.take() {
+                let _ = old.send(spotify::Cmd::Disconnect);
+            }
+            self.st.music = Music::default();
+            self.to.spotify = now.accounts.spotify().map(|id| spotify::start(id.into(), self.link.post(Msg::Spotify)));
         }
         if now.general.updates && !was.general.updates {
             self.look_for_update();

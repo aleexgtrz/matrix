@@ -3,6 +3,7 @@ pub mod bar;
 pub mod clips;
 pub mod home;
 pub mod menu;
+pub mod music;
 pub mod quick;
 pub mod settings;
 pub mod start;
@@ -42,6 +43,7 @@ pub mod topic {
     pub const UPDATE: u32 = 1 << 23;
     pub const PLAYERS: u32 = 1 << 24;
     pub const DISCORD: u32 = 1 << 25;
+    pub const SPOTIFY: u32 = 1 << 26;
     pub const ALL: u32 = u32::MAX;
 }
 
@@ -77,7 +79,8 @@ pub fn topics(w: &What) -> u32 {
     match w {
         What::Island(I::Pill) => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS,
         What::Island(I::Status) => CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY,
-        What::Island(I::Music) | What::Widget(I::Music) => MEDIA | ICONS,
+        What::Island(I::Music) => MEDIA | ICONS,
+        What::Widget(I::Music) => MEDIA | ICONS | SPOTIFY | EDIT,
         What::Island(I::Timer) => TIMER,
         What::Widget(I::Timer) => TIMER | EDIT | VIEW,
         What::Island(I::Tray) => TRAY | ICONS,
@@ -101,9 +104,10 @@ pub fn topics(w: &What) -> u32 {
         What::Weather => WEATHER,
         What::Windows(_) => APPS | ICONS | PLAYERS | MEDIA,
         What::Carried(_) => APPS | ICONS,
+        What::Menu(Menu::Accent) => VIEW | EDIT,
         What::Menu(_) => VIEW,
         What::Tip(_) => 0,
-        What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE,
+        What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE | DISCORD | SPOTIFY,
         What::Walls => VIEW,
     }
 }
@@ -150,6 +154,7 @@ pub fn key(st: &State, w: &What) -> Key {
         What::Island(I::Music) => (format!("m{}", st.track.as_ref().map_or("", |t| t.title.as_str())), String::new()),
         What::Island(I::Timer) | What::Widget(I::Timer) => (format!("timer{}", st.timer.is_some()), String::new()),
         What::Island(i) => (format!("{i:?}"), String::new()),
+        What::Widget(I::Music) => ("music".into(), format!("{:?}{:?}", st.music.shelf, st.music.inside.as_ref().map(|i| (i.kind, &i.uri)))),
         What::Home => ("home".into(), format!("{:?}", st.tab)),
         // The results are chrome, not a list, and the panel changes size: a page change.
         What::Start => (format!("start{}", st.draft(Field::Search).is_empty()), String::new()),
@@ -242,6 +247,8 @@ pub fn body(ui: &mut Ui, w: &What) {
         What::Quick(q) => quick::body(ui, *q),
         What::Settings(p) => settings::body(ui, *p),
         What::Update => update::body(ui),
+        What::Menu(Menu::Fonts) => menu::fonts(ui),
+        What::Widget(smooth_core::config::Island::Music) => music::body(ui),
         _ => {}
     }
 }

@@ -26,10 +26,6 @@ choice!(
     Hide { Never, Covered, Always }
 );
 choice!(
-    /// Which news of the agents in T3 Code the pill tells: none, only when one cannot go on alone, or also when one is done.
-    Agents { Off, Needed, All }
-);
-choice!(
     /// What the disk island tells: the space that is left, or how busy the drive is.
     DiskShows { Free, Activity }
 );
@@ -140,6 +136,7 @@ pub struct Config {
     pub alerts: Alerts,
     pub games: Games,
     pub feeds: Feeds,
+    pub accounts: Accounts,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -286,7 +283,6 @@ pub struct Alerts {
     pub in_pill: bool,
     pub codes: bool,
     pub seconds: u32,
-    pub agents: Agents,
     /// Screenshots wait in the pill for a moment, to be dragged somewhere.
     pub shots: bool,
     pub muted: Vec<String>,
@@ -305,6 +301,24 @@ pub struct Feeds {
     pub github: String,
     pub calendars: Vec<String>,
     pub clipboard: bool,
+}
+
+/// The registrations of the user with others. Each has their own: nobody has to be let in by us.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Accounts {
+    pub spotify: String,
+    pub discord: String,
+}
+impl Accounts {
+    /// What Spotify calls a Client ID: 32 hexadecimal digits.
+    pub fn spotify(&self) -> Option<&str> {
+        Some(self.spotify.as_str()).filter(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+    }
+    /// What Discord calls one: a long number.
+    pub fn discord(&self) -> Option<&str> {
+        Some(self.discord.as_str()).filter(|s| (17..=20).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit()))
+    }
 }
 
 impl Default for General {
@@ -404,7 +418,7 @@ impl Default for SearchCfg {
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, in_pill: false, codes: true, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
+        Self { do_not_disturb: false, in_pill: false, codes: true, seconds: 6, shots: true, muted: vec![] }
     }
 }
 impl Default for Games {
@@ -451,6 +465,7 @@ impl Config {
             alerts: section(&t, "alerts"),
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
+            accounts: section(&t, "accounts"),
         };
         // Both were parts of the home panel once. Whoever had them there finds them next to the clock.
         for (was, i) in [("stash", Island::Clipboard), ("timer", Island::Timer)] {
@@ -504,6 +519,16 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_registration_looks_like_one() {
+        let a = |s: &str, d: &str| Accounts { spotify: s.into(), discord: d.into() };
+        assert!(a("0123456789abcdef0123456789ABCDEF", "").spotify().is_some() && a("", "158781420678125984").discord().is_some());
+        for bad in ["", "abc", "0123456789abcdef0123456789abcde&", "https://discord.com/1587814206"] {
+            assert!(a(bad, "").spotify().is_none() && a("", bad).discord().is_none(), "{bad}");
+        }
+        let saved = Config::parse("[accounts]\ndiscord = \"158781420678125984\"");
+        assert_eq!(saved.accounts.discord(), Some("158781420678125984"));
+    }
     #[test]
     fn middle_click_keeps_the_old_default_and_remembers_the_choice() {
         let mut c = Config::parse("[bar]\nmagnify = false");

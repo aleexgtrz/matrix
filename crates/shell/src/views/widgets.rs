@@ -27,7 +27,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             (cols * 236.0 + 20.0, (n.div_ceil(4) as f32 * 176.0 + 20.0 + keys).min(max))
         }
         What::Widget(i) => match i {
-            Island::Music => (420.0, if st.track.as_ref().is_some_and(|t| t.duration > 0.0) { 188.0 } else { 154.0 }),
+            Island::Music => super::music::size(st, ctx),
             Island::Timer => (320.0, PAD * 2.0 + 30.0 + st.timer.as_ref().map_or(38.0 * 3.0 + 20.0, |t| 150.0 + if t.focus { FOCUS_LINE } else { 0.0 } + 14.0 + 38.0)),
             Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
@@ -68,10 +68,14 @@ pub fn draw(ui: &mut Ui, w: &What) {
         _ => return,
     };
     match i {
-        Island::Music => match &st.track {
-            Some(t) => player(ui, a, t),
-            None => ui.empty(a, g::VOLUME[2], tr("Nothing here yet"), ""),
-        },
+        Island::Music => {
+            a.h = super::music::player_height(st) - 2.0 * PAD;
+            match &st.track {
+                Some(t) => player(ui, a, t),
+                None => ui.empty(a, g::VOLUME[2], tr("Nothing here yet"), ""),
+            }
+            super::music::draw(ui);
+        }
         Island::Timer => timer(ui, a),
         Island::Memory => {
             let s = &st.stats;
@@ -360,7 +364,7 @@ fn github(ui: &mut Ui, mut a: Rect) {
     title(ui, &mut a, "GitHub", user);
     if user.is_empty() || st.github.is_empty() {
         ui.empty(rect(a.x, a.y, a.w, a.h - 46.0), g::CODE, if user.is_empty() { tr("Whose contributions?") } else { tr("Nothing to show yet") }, tr("Enter a user name in settings"));
-        ui.button(a.cut_bottom(36.0), Some(g::SETTINGS), tr("Matrix settings"), Kind::Normal, Act::Open(What::Settings(Page::Feeds)));
+        ui.button(a.cut_bottom(36.0), Some(g::SETTINGS), tr("Matrix settings"), Kind::Normal, Act::Open(What::Settings(Page::Links)));
         return;
     }
     let today = st.today();

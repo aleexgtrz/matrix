@@ -1,7 +1,7 @@
 //! What was copied: keeping it, choosing from it, putting it where the user was writing, and offering
 //! a screenshot in the pill.
 use crate::app::{file, App, Tick};
-use crate::icons::BIG;
+use crate::icons::{ART, BIG};
 use crate::jobs::Copied;
 use crate::overlay::Slot;
 use crate::state::*;
@@ -59,6 +59,8 @@ const AGAIN: Duration = Duration::from_secs(5);
 const SNIPPING: &str = "Microsoft.ScreenSketch_";
 /// How many large pictures stay in memory while the list is open.
 const LARGE: usize = 12;
+/// How many pictures of lists and songs are kept while they are looked at.
+const COVERS: usize = 400;
 
 impl App {
     /// Something was copied somewhere.
@@ -127,7 +129,12 @@ impl App {
     pub fn thin_out(&mut self) {
         let shot = self.st.shot.and_then(|s| Some(format!("{BIG}{}", self.st.stash.get(s.id)?.face()?)));
         let open = matches!(self.panel(), Some(What::Clips | What::Shot));
+        let music = self.panel().is_some_and(crate::views::music::is);
         let mut icons = self.st.icons.borrow_mut();
+        let art = icons.keys().filter(|k| k.starts_with(ART)).count();
+        if !music && art > 0 || art > COVERS {
+            icons.retain(|k, _| !k.starts_with(ART));
+        }
         let n = icons.keys().filter(|k| k.starts_with(BIG)).count();
         if !open && n > 0 || n > LARGE {
             icons.retain(|k, _| !k.starts_with(BIG) || shot.as_ref() == Some(k));

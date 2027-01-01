@@ -4,9 +4,8 @@ use crate::state::*;
 use crate::ui::*;
 use crate::{layout, views};
 use smooth_compose::{Bitmap, Gfx, Painter};
-use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{rgb, Color, Palette};
-use smooth_core::config::{Agents, Config, Island, Scene};
+use smooth_core::config::{Config, Island, Scene};
 use smooth_core::date::Date;
 use smooth_core::earth::EARTH;
 use smooth_core::edit::TextBox;
@@ -179,6 +178,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             ));
             return Some(vec![]);
         }
+        "spotify" | "spotify-ask" | "spotify-tabs" | "spotify-library" | "spotify-inside" | "spotify-search" | "spotify-trouble" => {
+            spotify(st, name.strip_prefix("spotify").unwrap_or_default());
+            What::Widget(Island::Music)
+        }
         "home" => What::Home,
         "timer" | "timer-bar" => {
             st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true });
@@ -308,6 +311,8 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "menu" => What::Menu(Menu::App("Notes".into())),
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
         "menu-language" => What::Menu(Menu::Language),
+        "menu-fonts" => What::Menu(Menu::Fonts),
+        "menu-accent" => What::Menu(Menu::Accent),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
         "tip" => What::Tip("Visual Studio Code".into()),
         "welcome0" => What::Welcome(0),
@@ -325,8 +330,6 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 let soon = Instant::now() + Duration::from_secs(60);
                 match mode {
                     "toast" => st.toast = st.notes.first().map(|n| Toast { note: n.clone(), until: soon, to: To::Sender }),
-                    "agent" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Question)]),
-                    "agents" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Working), agent("Release notes", Phase::Working)]),
                     "code" => {}
                     "volume" => st.volume_until = Some(soon),
                     "timer" => {
@@ -335,7 +338,6 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     }
                     _ => {}
                 }
-                st.cfg.alerts.agents = Agents::All;
                 if mode != "code" {
                     st.code = None;
                 }
@@ -481,6 +483,46 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
     Ok(())
 }
 
+/// The lists of somebody, made up.
+fn spotify(st: &mut State, part: &str) {
+    use os::spotify::{Access, Ask, Item, Kind, Page, Trouble};
+    st.track.iter_mut().for_each(|t| t.app = "Spotify.exe".into());
+    st.music.access = if part == "-ask" { Access::Needed } else { Access::Given };
+    let cover = st.cover.as_ref().map(|c| c.1.clone());
+    st.icons.borrow_mut().insert(format!("{}demo", crate::icons::ART), cover);
+    let item = |kind, name: &str, about: &str, seconds| Item { kind, uri: format!("spotify:x:{name}"), name: name.into(), about: about.into(), picture: Some("demo".into()), seconds };
+    let songs = [
+        ("Northern Lights", 214),
+        ("Slow Rivers", 187),
+        ("A Room Without Clocks", 251),
+        ("Paper Boats on the Winter Sea, and Other Stories of the North", 305),
+        ("Ember", 163),
+        ("Last Train Home", 222),
+        ("Tides", 198),
+    ]
+    .map(|(n, s)| item(Kind::Song, n, "The Quiet Hours", s))
+    .to_vec();
+    let lists = ["Morning", "On the Road", "Focus", "Rainy Days", "Sunday", "Old Favourites", "Running"].map(|n| item(Kind::List, n, "Ada", 0)).to_vec();
+    let albums = ["The Quiet Hours", "Half Light", "Harbour"].map(|n| item(Kind::Album, n, "The Quiet Hours", 0)).to_vec();
+    let (shelf, ask, items) = match part {
+        "" => (Shelf::Lists, Ask::Lists, lists),
+        "-library" => (Shelf::Library, Ask::Library, [vec![Item::liked()], albums].concat()),
+        "-inside" => {
+            st.music.inside = Some(lists[2].clone());
+            (Shelf::Lists, Ask::Inside(lists[2].clone()), songs)
+        }
+        "-search" => {
+            st.drafts.insert(Field::Songs, TextBox::new("quiet"));
+            st.field = Some(Field::Songs);
+            (Shelf::Search, Ask::Search("quiet".into()), [songs[..3].to_vec(), albums].concat())
+        }
+        "-trouble" => (Shelf::Lists, Ask::Lists, vec![]),
+        _ => return,
+    };
+    st.music.shelf = Some(shelf);
+    st.music.page = Some(Page { ask, items, next: Some(50), trouble: (part == "-trouble").then_some(Trouble::Busy) });
+}
+
 fn new_version(newer: bool) -> Update {
     let own = Version::own();
     let item = |t: &str| Note::Item(t.into());
@@ -495,10 +537,6 @@ fn new_version(newer: bool) -> Update {
     let version = if newer { Version(own.0, own.1 + 1, 0) } else { own };
     let release = Release { version, notes, url: String::new(), api: String::new(), size: 1, sum: String::new(), page: String::new() };
     Update { release: Some(release), stage: Stage::Rest, looked: Some(Date::new(2026, 5, 14).at(16 * 60)) }
-}
-
-fn agent(title: &str, phase: Phase) -> Agent {
-    Agent { id: title.into(), title: title.into(), project: "Notes".into(), run: String::new(), phase }
 }
 
 fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
@@ -630,6 +668,8 @@ pub fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         st.wallpaper = Some(Bitmap::new(p.w, p.h, p.bgra));
     }
     st.pal = Palette::new(dark, st.accent, st.cfg.look.tint);
+    st.mix = st.accent.hsv();
+    st.drafts.insert(Field::Accent, TextBox::new(&st.accent.hex()));
     let app = |id: &str, name: &str, t: &str| os::apps::App { id: id.into(), name: name.into(), target: t.into(), ..Default::default() };
     st.apps = vec![
         app("Microsoft.Windows.Explorer", "Explorer", ""),

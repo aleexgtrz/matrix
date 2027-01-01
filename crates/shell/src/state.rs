@@ -1,8 +1,7 @@
 //! Everything the interface can show, and everything it can ask for.
 use smooth_compose::Bitmap;
-use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, AppsOn, Config, Island};
+use smooth_core::config::{AppsOn, Config, Island};
 use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
@@ -71,6 +70,10 @@ pub enum Menu {
     Power,
     /// The languages to choose from.
     Language,
+    /// The typefaces to choose from.
+    Fonts,
+    /// An accent of one's own.
+    Accent,
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
@@ -87,11 +90,13 @@ pub enum Page {
     Alerts,
     Keys,
     Feeds,
+    /// Accounts with others.
+    Links,
     Privacy,
     About,
 }
 impl Page {
-    pub const ALL: [Page; 11] = [Page::General, Page::Look, Page::Wall, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 12] = [Page::General, Page::Look, Page::Wall, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Feeds, Page::Links, Page::Privacy, Page::About];
 }
 
 /// Where the screens are: left, top, width and height.
@@ -107,6 +112,27 @@ pub enum Place {
 
 /// The colours, the hour and the language of the small pictures of the wallpapers, and those pictures.
 pub type Scenes = Option<((crate::wall::Colors, i64, &'static str, Option<u8>), Vec<Rc<Bitmap>>)>;
+
+/// The three parts of Spotify.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shelf {
+    Lists,
+    Library,
+    Search,
+}
+/// What is shown of Spotify under the player.
+#[derive(Clone, Debug, Default)]
+pub struct Music {
+    pub access: os::spotify::Access,
+    /// Whose account it is.
+    pub who: String,
+    pub shelf: Option<Shelf>,
+    /// The list or the album being looked into.
+    pub inside: Option<os::spotify::Item>,
+    pub page: Option<os::spotify::Page>,
+    /// An answer is on its way.
+    pub asked: bool,
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
@@ -126,10 +152,15 @@ pub enum Field {
     Github,
     Calendar,
     Name,
-    Font,
+    /// The accent, as a number.
+    Accent,
     Filter,
     /// The search in what was copied.
     Clips,
+    /// The search in Spotify.
+    Songs,
+    SpotifyId,
+    DiscordId,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -140,6 +171,9 @@ pub enum Slide {
     Seek,
     Tint,
     IconSize,
+    /// The accent being mixed: how strong and how light it is, in one field, and its hue.
+    Shade,
+    Hue,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -187,6 +221,11 @@ pub enum Act {
     CloseWindow(isize),
     Media(os::media::Cmd),
     Discord(os::discord::Cmd),
+    Spotify(os::spotify::Cmd),
+    /// Show one of the three parts of Spotify, or put it away again.
+    Shelf(Shelf),
+    /// Look into a list or an album, or leave it.
+    Inside(Option<os::spotify::Item>),
     /// So many seconds on, or back, in what is playing.
     Skip(i32),
     Timer(i64),
@@ -205,8 +244,6 @@ pub enum Act {
     TodoDone(usize),
     TodoDelete(usize),
     NoteOpen(u32),
-    /// Show a thread of T3 Code.
-    Agent(String),
     NoteDismiss(u32),
     NotesClear,
     CopyCode,
@@ -247,6 +284,8 @@ pub enum Act {
     LookForUpdate,
     Update,
     ColorPicker,
+    /// The same, for the accent.
+    TakeAccent,
     Quit,
     RestartExplorer,
 }
@@ -295,8 +334,6 @@ pub struct Toast {
 pub enum To {
     /// Whoever sent it.
     Sender,
-    /// A thread of T3 Code.
-    Thread(String),
     Update,
 }
 
@@ -349,8 +386,6 @@ pub struct Shot {
 /// What the pill is showing while closed; the first that applies.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pill {
-    /// Agents that wait or work, when there is nothing else to tell.
-    Agents,
     Volume,
     Toast,
     Shot,
@@ -368,6 +403,8 @@ pub struct State {
     pub pal: Palette,
     /// Taken from the wallpaper.
     pub accent: Color,
+    /// Hue, saturation and value of the accent being mixed. A grey has no hue to go back to.
+    pub mix: (f32, f32, f32),
     /// Local time in seconds.
     pub now: i64,
     pub user: String,
@@ -392,6 +429,8 @@ pub struct State {
     pub cover: Option<(Arc<Pixels>, Rc<Bitmap>, Option<Color>)>,
     /// Whoever is signed in to Discord, while it runs, and their picture.
     pub discord: Option<(os::discord::Me, Option<Rc<Bitmap>>)>,
+    /// What is shown of Spotify.
+    pub music: Music,
     pub levels: [f32; os::audio::BANDS],
     pub sound: os::audio::Sound,
     pub mixer: bool,
@@ -410,8 +449,6 @@ pub struct State {
     pub notes: Vec<os::notify::Note>,
     pub notes_denied: bool,
     pub toast: Option<Toast>,
-    /// The threads of T3 Code, once they are known.
-    pub agents: Option<Vec<Agent>>,
     pub code: Option<Code>,
     pub shot: Option<Shot>,
     pub volume_until: Option<Instant>,
@@ -470,6 +507,7 @@ impl State {
             cfg,
             look,
             accent,
+            mix: accent.hsv(),
             now,
             user: String::new(),
             apps: vec![],
@@ -478,7 +516,6 @@ impl State {
             names: Default::default(),
             active: 0,
             attention: Default::default(),
-            agents: None,
             tasks: vec![],
             order: vec![],
             taskbar_pins: vec![],
@@ -489,6 +526,7 @@ impl State {
             players: vec![],
             cover: None,
             discord: None,
+            music: Music::default(),
             levels: Default::default(),
             sound: Default::default(),
             mixer: false,
@@ -596,6 +634,23 @@ impl State {
     }
     pub fn clock(&self, minutes: i64) -> String {
         smooth_core::date::clock(minutes, self.h24())
+    }
+    /// Is it Spotify that plays?
+    pub fn spotify_plays(&self) -> bool {
+        self.track.as_ref().is_some_and(|t| os::spotify::plays(&t.app))
+    }
+    /// What is to be seen of Spotify now. An empty search asks for nothing.
+    pub fn music_ask(&self) -> Option<os::spotify::Ask> {
+        use os::spotify::Ask;
+        let shelf = self.music.shelf?;
+        if let Some(i) = &self.music.inside {
+            return Some(Ask::Inside(i.clone()));
+        }
+        match shelf {
+            Shelf::Lists => Some(Ask::Lists),
+            Shelf::Library => Some(Ask::Library),
+            Shelf::Search => Some(self.draft(Field::Songs).trim()).filter(|q| !q.is_empty()).map(|q| Ask::Search(q.into())),
+        }
     }
     pub fn draft(&self, f: Field) -> &str {
         self.drafts.get(&f).map_or("", |t| t.text.as_str())
@@ -705,31 +760,15 @@ impl State {
             Pill::Media
         } else if let Some((start, title)) = self.next_event() {
             Pill::Next(start, title.into())
-        } else if !self.busy_agents().is_empty() {
-            Pill::Agents
         } else if track.is_some() {
             Pill::Media
         } else {
             Pill::Idle
         }
     }
-    /// T3 Code, if it is installed.
-    pub fn t3(&self) -> Option<&os::apps::App> {
-        self.apps.iter().find(|a| a.name.starts_with("T3 Code"))
-    }
-    /// The agents that wait for the user, or else those at work, if that is of interest.
-    pub fn busy_agents(&self) -> Vec<&Agent> {
-        let all = || self.agents.iter().flatten();
-        let waiting: Vec<_> = all().filter(|a| a.phase.waits()).collect();
-        if waiting.is_empty() && self.cfg.alerts.agents == Agents::All {
-            all().filter(|a| a.phase == Phase::Working).collect()
-        } else {
-            waiting
-        }
-    }
     /// Does a program want the user?
     pub fn alert(&self, t: &Task) -> bool {
-        t.windows.iter().any(|w| self.attention.contains(w)) || !t.windows.is_empty() && self.t3().is_some_and(|a| a.id == t.id) && self.agents.iter().flatten().any(|a| a.phase.waits())
+        t.windows.iter().any(|w| self.attention.contains(w))
     }
     /// The first event starting within the hour, own ones included.
     fn next_event(&self) -> Option<(i64, &str)> {
