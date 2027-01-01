@@ -670,12 +670,19 @@ impl Overlay {
         }
         if v != self.region {
             let bounds = smooth_core::layout::input_bounds(&v, self.m.w, self.m.h);
-            if bounds != self.input_bounds {
-                win::place(self.input, self.m.x + bounds.0, self.m.y + bounds.1, bounds.2, bounds.3);
-                self.input_bounds = bounds;
-            }
+            self.input_bounds = bounds;
             win::region(self.input, (bounds.0, bounds.1), &v);
             self.region = v;
+        }
+        self.put_back();
+    }
+    /// The window for clicks has to be where the glass is. If it is not, the bar can be seen but not touched, so look
+    /// where it really is instead of remembering where it was sent.
+    pub fn put_back(&self) {
+        let (x, y, w, h) = self.input_bounds;
+        let (x, y) = (self.m.x + x, self.m.y + y);
+        if !win::is_at(self.input, x, y, w, h) {
+            win::place(self.input, x, y, w, h);
         }
     }
 
@@ -778,13 +785,13 @@ impl Overlay {
         let _ = self.lens.follow((x - left) * self.scale);
     }
 
-    pub fn levels(&self, v: &[f32; 5], time: Duration) {
-        for (_, s) in &self.bar {
+    pub fn levels(&self, i: Island, v: &[f32; 5], time: Duration) {
+        for (_, s) in self.bar.iter().filter(|b| b.0 == i) {
             s.page.levels(v, time);
         }
     }
-    pub fn has_wave(&self) -> bool {
-        self.bar.iter().any(|b| self.side.shows(b.0) && b.1.page.has_wave())
+    pub fn has_wave(&self, i: Island) -> bool {
+        self.bar.iter().any(|b| b.0 == i && self.side.shows(i) && b.1.page.has_wave())
     }
 
     /// Send islands over the edge (`false`) or bring them back (`true`), in a wave that starts at

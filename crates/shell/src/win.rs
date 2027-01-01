@@ -38,6 +38,8 @@ pub enum Ev {
     Leave(isize),
     Press(isize, Button, i32, i32),
     Release(isize, Button, i32, i32),
+    /// A window of ours was moved or changed its size, by us or by someone else.
+    Placed,
     /// The mouse was taken away in the middle of a drag.
     Lost,
     Wheel(isize, i32, i32, i32),
@@ -176,6 +178,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 push(Ev::Release(me, Button::Middle, sx, sy));
             }
             WM_CAPTURECHANGED => push(Ev::Lost),
+            WM_MOVE | WM_SIZE => push(Ev::Placed),
             WM_MOUSEWHEEL => {
                 push(Ev::Wheel(me, (w.0 >> 16) as i16 as i32, x, y));
             }
@@ -349,6 +352,13 @@ pub fn place(h: isize, x: i32, y: i32, w: i32, h_px: i32) {
         let _ = SetWindowPos(hwnd(h), None, x, y, w, h_px, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW | SWP_NOOWNERZORDER);
     }
 }
+/// Is the window where it was put? Windows may refuse to move it, and other programs may move it.
+pub fn is_at(h: isize, x: i32, y: i32, w: i32, h_px: i32) -> bool {
+    unsafe {
+        let mut r = RECT::default();
+        GetWindowRect(hwnd(h), &mut r).is_err() || (r.left, r.top, r.right - r.left, r.bottom - r.top) == (x, y, w, h_px)
+    }
+}
 /// Let the window take clicks in these rounded boxes (`left, top, right, bottom, radius`) only.
 pub fn region(input: isize, origin: (i32, i32), boxes: &[(i32, i32, i32, i32, i32)]) {
     let (ox, oy) = origin;
@@ -507,5 +517,17 @@ mod tests {
         assert_eq!(utf16_to_char_offset("a😀b", 3), 2);
         assert_eq!(utf16_to_char_offset("a😀b", 4), 3);
         assert_eq!(utf16_to_char_offset("a😀b", 99), 3);
+    }
+    #[test]
+    fn a_window_moved_by_others_is_noticed() {
+        register().unwrap();
+        let (show, input) = pair(0, 0, 300, 200).unwrap();
+        place(input, 0, 150, 300, 50);
+        assert!(is_at(input, 0, 150, 300, 50));
+        place(input, 0, 20, 300, 180);
+        assert!(!is_at(input, 0, 150, 300, 50));
+        destroy(show);
+        destroy(input);
+        assert!(is_at(input, 0, 150, 300, 50), "nothing to put back once it is gone");
     }
 }

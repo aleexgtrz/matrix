@@ -25,6 +25,14 @@ const REMOVE: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Matri
 fn exe() -> PathBuf {
     std::env::current_exe().unwrap_or_default()
 }
+/// Whoever gets a file called "Instalar Matrix.exe" only has to open it.
+pub fn meant() -> bool {
+    exe().file_stem().is_some_and(|n| is_installer(&n.to_string_lossy()))
+}
+fn is_installer(name: &str) -> bool {
+    let n = name.to_lowercase();
+    n.starts_with("instalar") || n.starts_with("install")
+}
 fn wrong(m: impl std::fmt::Display) -> Error {
     Error::new(E_FAIL, m.to_string())
 }
@@ -152,5 +160,18 @@ pub fn failed(e: &Error) {
     }
     unsafe {
         MessageBoxW(None, &HSTRING::from(e.message()), w!("Matrix"), MB_OK | MB_ICONERROR);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_name_says_what_it_is_for() {
+        for n in ["Instalar Matrix", "Instalar Matrix (1)", "install-matrix"] {
+            assert!(super::is_installer(n), "{n}");
+        }
+        for n in ["matrix", "matrix (1)", ""] {
+            assert!(!super::is_installer(n), "{n}");
+        }
     }
 }

@@ -2,6 +2,7 @@
 mod acts;
 mod app;
 mod clips;
+mod code;
 mod drop;
 mod guard;
 mod icons;
@@ -59,6 +60,7 @@ fn main() {
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     smooth_core::i18n::set_language(util::system_look().language);
     match first {
+        "" if install::meant() => end(install::install()),
         "" | "--try" => run(first == "--try"),
         "--render" => {
             if let Err(e) = render::run(&args[1..]) {

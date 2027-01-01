@@ -9,6 +9,7 @@ pub mod backdrop;
 pub mod clipboard;
 pub mod discord;
 pub mod files;
+pub mod glue;
 pub mod image;
 pub mod keys;
 pub mod media;

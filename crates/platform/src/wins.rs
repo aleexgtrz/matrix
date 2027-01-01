@@ -47,12 +47,12 @@ pub struct Lister {
     owners: RefCell<HashMap<isize, Owner>>,
 }
 
-fn class(h: HWND) -> String {
+pub(crate) fn class(h: HWND) -> String {
     let mut b = [0u16; 128];
     let n = unsafe { GetClassNameW(h, &mut b) };
     String::from_utf16_lossy(&b[..n.max(0) as usize])
 }
-fn cloaked(h: HWND) -> bool {
+pub(crate) fn cloaked(h: HWND) -> bool {
     let mut v = 0u32;
     unsafe {
         let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut v as *mut _ as _, 4);
@@ -66,7 +66,7 @@ pub fn title(h: isize) -> String {
 }
 
 /// A transparent window that lets clicks through.
-fn click_through(ex: WINDOW_EX_STYLE) -> bool {
+pub(crate) fn click_through(ex: WINDOW_EX_STYLE) -> bool {
     ex.contains(WS_EX_TRANSPARENT | WS_EX_LAYERED)
 }
 /// Overlays that never take focus or clicks do not count as full-screen apps.
@@ -75,7 +75,7 @@ fn overlay_style(ex: WINDOW_EX_STYLE) -> bool {
 }
 
 /// Would the taskbar show it?
-fn on_taskbar(h: HWND) -> bool {
+pub(crate) fn on_taskbar(h: HWND) -> bool {
     unsafe {
         if !IsWindowVisible(h).as_bool() {
             return false;

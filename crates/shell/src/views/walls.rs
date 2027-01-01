@@ -16,7 +16,7 @@ fn width(ctx: Ctx) -> f32 {
     1040.0f32.min(ctx.w - 24.0)
 }
 /// The wallpapers that fill any width. In the others something stands in the middle, where two screens meet.
-const WIDE: [Scene; 7] = [Scene::Off, Scene::Bridge, Scene::Waves, Scene::Rain, Scene::Fuji, Scene::Cyberpunk, Scene::Contours];
+const WIDE: [Scene; 8] = [Scene::Off, Scene::Bridge, Scene::Waves, Scene::Rain, Scene::Code, Scene::Fuji, Scene::Cyberpunk, Scene::Contours];
 /// What there is to choose from.
 pub fn choices(st: &State) -> &'static [Scene] {
     if st.across() {

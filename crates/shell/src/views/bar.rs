@@ -1,7 +1,7 @@
 //! The bar: the islands and the pill at rest.
 use crate::state::*;
 use crate::ui::*;
-use smooth_compose::painter::Shared;
+use smooth_compose::painter::{Painter, Shared};
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
@@ -235,7 +235,15 @@ fn gauge(f: &mut Flow, v: f32, glyph: char) {
     });
 }
 
-pub fn sky_glyph(s: Sky, day: bool) -> &'static str {
+/// The moon among the emoji is large and has craters; the one of the icons goes with the rest.
+pub fn sky(p: &Painter, s: Sky, day: bool, r: Rect, size: f32, col: Color) {
+    if s == Sky::Clear && !day {
+        p.icon(g::MOON, r, (size * 0.85).round(), col);
+    } else {
+        p.symbol(sky_glyph(s, day), r, size, col);
+    }
+}
+fn sky_glyph(s: Sky, day: bool) -> &'static str {
     match s {
         Sky::Clear if day => "☀",
         Sky::Clear => "🌙",
@@ -360,7 +368,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             };
             if let Some(w) = &st.weather {
                 chunk(f, tr("Weather"), degrees(st, w.temp), Act::Toggle(What::Weather), &mut |f| {
-                    f.add(20.0, |ui, r| ui.p.symbol(sky_glyph(w.sky, w.day), r, 17.0, c.text));
+                    f.add(20.0, |ui, r| sky(ui.p, w.sky, w.day, r, 17.0, c.text));
                     f.gap(5.0);
                     f.figure(&degrees(st, w.temp), "");
                 });
@@ -662,6 +670,12 @@ fn discord(f: &mut Flow, st: &State) {
             spot(ui, r, words, "Discord", Act::Discord(Cmd::Ask));
         }
         return f.gap(5.0);
+    }
+    if me.room {
+        // As beside the music: flat while one is quiet, and grey while nobody could hear anyway.
+        f.gap(7.0);
+        f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 16.0), if me.silent() { c.dim } else { c.accent })));
+        f.gap(5.0);
     }
     let signs = [
         (g::MIC, me.silent(), if me.silent() { tr("Unmute microphone") } else { tr("Mute microphone") }, Cmd::Mute),

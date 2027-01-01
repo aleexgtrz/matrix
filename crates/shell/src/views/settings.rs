@@ -40,8 +40,6 @@ pub fn draw(ui: &mut Ui, p: Page) {
     let mut top = nav.cut_top(46.0);
     top.cut_left(8.0);
     mark(ui, top.cut_left(22.0).center(20.0, 20.0));
-    top.cut_left(10.0);
-    ui.text(tr("Matrix settings"), top, 15.0, 600, c.text);
     nav.cut_top(6.0);
     for x in Page::ALL {
         let r = nav.cut_top(40.0).inset(0.0, 1.5);
@@ -215,6 +213,7 @@ fn rows(l: &mut List, p: Page) {
             l.section("Windows");
             l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));
             l.toggle(tr("Replace the taskbar"), tr("The Windows taskbar hides while this runs"), cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);
+            l.toggle(tr("Join windows"), tr("Drop one beside another. Shift keeps them apart, Alt takes one off"), cfg.general.glue, |c| c.general.glue ^= true);
             l.toggle(tr("Step aside for games"), tr("Hides the bar in full-screen games. Win and Alt+Tab follow your shortcut settings"), cfg.games.step_aside, |c| c.games.step_aside ^= true);
         }
         Page::Look => {
@@ -238,7 +237,7 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Scroll long titles"), "", cfg.look.marquee, |c| c.look.marquee ^= true);
             l.toggle(tr("Colour from the album cover"), "", cfg.look.album_colour, |c| c.look.album_colour ^= true);
             if !st.look.animations {
-                l.note(tr("Animation effects are switched off in Windows, so everything appears at once here too."));
+                l.note(tr("Animation effects are switched off in Windows."));
             }
         }
         Page::Wall => scenes(l),
@@ -262,13 +261,10 @@ fn rows(l: &mut List, p: Page) {
                 tr("Touch the screen edge to bring it back"),
                 picks!(cfg.bar.hide, bar.hide; tr("Never") => Hide::Never, tr("When in the way") => Hide::Covered, tr("Always") => Hide::Always),
             );
-            match cfg.bar.hide {
-                Hide::Never => l.toggle(tr("Keep space for the bar"), tr("Maximised windows end above it"), cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true),
-                Hide::Covered => l.note(tr("The bar leaves while a window reaches it. The pill still comes out for notifications, codes and the volume.")),
-                Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),
+            if cfg.bar.hide == Hide::Never {
+                l.toggle(tr("Keep space for the bar"), tr("Maximised windows end above it"), cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true);
             }
             l.section(tr("Islands"));
-            l.note(tr("Drag islands along the bar to arrange them."));
             l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
             for i in Island::ALL.iter().copied().filter(|i| !i.fixed() && *i != Island::Tray) {
                 let on = cfg.bar.order.contains(&i);
@@ -316,8 +312,6 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Start"));
             l.toggle(tr("Show recent files"), "", cfg.search.recent, |c| c.search.recent ^= true);
             l.toggle(tr("Show all apps"), tr("Without them only the pinned ones; search still finds everything"), cfg.search.all_apps, |c| c.search.all_apps ^= true);
-            l.section(tr("Good to know"));
-            l.note(tr("Type a sum to calculate it, “timer 10” to start a timer, “yt”, “gh”, “wiki” or “maps” and a few words to search there."));
         }
         Page::Alerts => {
             l.section(tr("Notifications"));
@@ -374,7 +368,6 @@ fn rows(l: &mut List, p: Page) {
                     l.ui.center(k, r, 12.5, 600, l.ui.c.dim);
                 }
             }
-            l.note(tr("While a window that runs as administrator is in front, Windows keeps these keys to itself."));
         }
         Page::Feeds => {
             l.section(tr("Weather"));
@@ -406,13 +399,9 @@ fn rows(l: &mut List, p: Page) {
             l.field("GitHub", tr("Shows public contributions of this user"), Field::Github, tr("User name"));
         }
         Page::Privacy => {
-            l.section(tr("What stays here"));
-            l.note(tr("There is no account and no tracking. Notes, clipboard and screen time live in one folder on this PC and are never sent anywhere."));
-            l.note(tr("Login codes are forgotten when Matrix closes, unless you pin one. Notifications are only read while the home panel, the pill or login codes need them."));
             l.toggle(tr("Remember what I copy"), tr("Passwords from password managers are always skipped"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
-            l.section(tr("What goes online"));
-            l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
+            l.note(tr("No account and no tracking. Everything is kept on this PC, and only what you switch on goes online."));
         }
         Page::About => {
             l.section(smooth_core::APP);
@@ -429,7 +418,7 @@ fn rows(l: &mut List, p: Page) {
             }
             l.toggle(tr("Look for new versions"), tr("Asks GitHub a few times a day; nothing is installed by itself"), cfg.general.updates, |c| c.general.updates ^= true);
             l.note("Based on Smooth by fursonek and contributors: github.com/fursonek/smooth");
-            l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
+            l.note(tr("Free software, GPL 3.0 licence"));
             l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
         }
     }
@@ -484,6 +473,7 @@ pub fn scene_name(s: Scene) -> &'static str {
         Scene::Year => tr("Year"),
         Scene::Waves => tr("Waves"),
         Scene::Rain => tr("Rain"),
+        Scene::Code => tr("Code rain"),
         Scene::Earth => tr("Earth"),
         Scene::Moon => tr("Moon"),
         Scene::Mars => tr("Mars"),
@@ -546,7 +536,6 @@ fn scenes(l: &mut List) {
             l.ui.spot(r, scene_name(*s), 12.0, Act::TryWall(*s)).role = Role::Radio(on);
         }
     }
-    l.note(tr("They stand still while a window covers them and in battery saver, so they cost next to nothing."));
     l.button(tr("Windows settings"), "", tr("Personalisation"), Act::Url("ms-settings:personalization-background".into()));
 }
 

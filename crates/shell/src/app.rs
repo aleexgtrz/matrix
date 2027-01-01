@@ -211,6 +211,8 @@ pub struct App {
     visible: bool,
     /// The player whose sound moves the bars.
     listening: Option<String>,
+    /// The bars of Discord move, because one is speaking.
+    speaking: bool,
     used: (String, i64),
     /// The last notification shown, and when.
     said: (String, Instant),
@@ -321,6 +323,7 @@ impl App {
             game: false,
             visible: true,
             listening: None,
+            speaking: false,
             used: (String::new(), util::now()),
             said: (String::new(), Instant::now()),
             failed: 0,
@@ -503,6 +506,7 @@ impl App {
     }
     /// Start and stop whatever costs something, depending on what is on show.
     fn demand(&mut self) {
+        os::glue::set(os::glue::Settings { on: self.st.cfg.general.glue, pal: self.st.pal, still: self.motion.reduced });
         let bar = self.visible && !self.game && self.screens.iter().any(|s| s.side == Side::Here);
         let widget = match self.shown.panel.as_ref().map(|p| &p.what) {
             Some(What::Widget(i)) => Some(*i),
@@ -542,7 +546,7 @@ impl App {
             self.cancel(Tick::Pill);
             self.at(Tick::Pill, t);
         }
-        let dance = self.visible && !self.game && playing && !self.motion.reduced && self.screens.iter().any(|s| s.has_wave());
+        let dance = self.visible && !self.game && playing && !self.motion.reduced && self.screens.iter().any(|s| s.has_wave(Island::Music));
         let player = self.st.track.as_ref().filter(|_| dance).map(|t| t.app.clone());
         if player != self.listening {
             self.listening = player.clone();
@@ -553,8 +557,21 @@ impl App {
                 self.st.levels = [0.0; os::audio::BANDS];
                 let time = if self.motion.reduced { Duration::from_millis(1) } else { Duration::from_millis(250) };
                 for s in &self.screens {
-                    s.levels(&[0.0; 5], time);
+                    s.levels(Island::Music, &[0.0; 5], time);
                 }
+            }
+        }
+        let speaking = self.visible && !self.game && self.st.discord.as_ref().is_some_and(|d| d.0.talking) && self.screens.iter().any(|s| s.has_wave(Island::Discord));
+        if speaking != self.speaking {
+            self.speaking = speaking;
+            // Without animations the bars stand up and lie down, and that is all.
+            let still = self.motion.reduced;
+            if speaking && !still {
+                audio::voice(self.link.post(Msg::Voice));
+            } else {
+                audio::stop_voice();
+                let v = if speaking { [0.3, 0.6, 0.9, 0.6, 0.3] } else { [0.0; 5] };
+                self.screens.iter().for_each(|s| s.levels(Island::Discord, &v, Duration::from_millis(if still { 1 } else { 250 })));
             }
         }
     }
@@ -623,6 +640,7 @@ impl App {
             }
             Tick::Haul => self.haul(),
             Tick::Look => {
+                self.screens.iter().for_each(|s| s.put_back());
                 self.look_around();
                 self.after(Tick::Look, 2000);
             }
@@ -792,6 +810,7 @@ impl App {
                 self.after(Tick::Display, 400);
             }
             Ev::Display => self.after(Tick::Display, 400),
+            Ev::Placed => self.after(Tick::Look, 60),
             Ev::Resumed => {
                 self.after(Tick::Display, 800);
                 self.after(Tick::Minute, 0);
@@ -981,10 +1000,13 @@ impl App {
                 let Some(v) = active_levels(self.listening.is_some(), playing, v) else { return };
                 st.levels = v;
                 let flat = v == [0.0; os::audio::BANDS];
-                for s in self.screens.iter().filter(|s| flat || s.has_wave()) {
-                    s.levels(&v, Duration::from_millis(60));
+                for s in self.screens.iter().filter(|s| flat || s.has_wave(Island::Music)) {
+                    s.levels(Island::Music, &v, Duration::from_millis(60));
                 }
             }
+            // One may still be on its way after the last word.
+            Msg::Voice(v) if self.speaking => self.screens.iter().for_each(|s| s.levels(Island::Discord, &v, Duration::from_millis(45))),
+            Msg::Voice(_) => {}
             Msg::Sound(s) => {
                 // While a slider is being dragged it knows better.
                 let mine = matches!(&self.grab, crate::input::Grab::Slide(Slide::Volume | Slide::App(_), ..));
@@ -2297,6 +2319,7 @@ impl App {
         self.save();
         self.desk = Default::default();
         audio::stop_listening();
+        audio::stop_voice();
         keys::stop();
         tray::stop();
         self.screens.clear();

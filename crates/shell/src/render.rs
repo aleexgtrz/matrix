@@ -28,7 +28,8 @@ use windows::core::Result;
 use windows::Win32::System::WinRT::*;
 
 /// `what out.png [light] [en|pl|ru|…] [scale=1.5] [wall=picture.jpg] [accent=#rrggbb]`
-/// A moving wallpaper is `wall-greeting` and so on, with `hour=9`, `after=6.0` (seconds), `w=2560 h=1440`, `sky=rain`, `quiet` for no music and `country=ES`.
+/// A moving wallpaper is `wall-greeting` and so on, with `hour=9`, `after=6.0` (seconds), `w=2560 h=1440`, `quiet` for no music and `country=ES`.
+/// The weather can be `sky=rain`, and `night`.
 /// With an accent the picture is used as it is, so that several views can be put back into one scene.
 pub fn run(args: &[String]) -> Result<()> {
     unsafe {
@@ -83,6 +84,13 @@ pub fn run(args: &[String]) -> Result<()> {
             let px = crate::wall::picture(scene, crate::wall::Colors::of(&st.pal), &st.facts(), num("w", 1920.0) as u32, num("h", 1080.0) as u32, num("after", 6.0));
             return os::image::save_png(std::path::Path::new(args.get(1).map_or("out.png", |s| s.as_str())), &px);
         }
+        if name == "glue" {
+            return glue(st.pal, scale, std::path::Path::new(args.get(1).map_or("out.png", |s| s.as_str())));
+        }
+        if let (Some(s), Some(w)) = (val("sky"), &mut st.weather) {
+            let all = [Sky::Clear, Sky::Partly, Sky::Cloudy, Sky::Fog, Sky::Rain, Sky::Snow, Sky::Storm];
+            (w.sky, w.day) = (all.into_iter().find(|x| format!("{x:?}").to_lowercase() == s).unwrap_or(w.sky), !has("night"));
+        }
         if has("two") {
             (st.wall_on, st.cfg.look.wide, st.cfg.look.scene) = (None, true, Scene::Bridge);
         }
@@ -113,12 +121,49 @@ pub fn run(args: &[String]) -> Result<()> {
     }
 }
 
+/// Windows coming together, from far apart to one, below each other.
+fn glue(pal: smooth_core::color::Palette, k: f32, out: &std::path::Path) -> Result<()> {
+    use smooth_core::goo::{Drop, Neck, Scene};
+    let gaps = [52.0, 40.0, 30.0, 20.0, 8.0];
+    let (w, h) = (900.0 * k, 300.0 * k);
+    let (wide, high) = (w as usize, h as usize * gaps.len());
+    let mut all = vec![0u8; wide * high * 4];
+    for (i, gap) in gaps.into_iter().enumerate() {
+        let (a, b) = (rect(60.0, 40.0, 380.0, 220.0), rect(440.0 + gap, if gap > 8.0 { 70.0 } else { 40.0 }, 330.0, if gap > 8.0 { 160.0 } else { 220.0 }));
+        let near = os::glue::nearness(gap);
+        let s = Scene {
+            drops: vec![Drop { at: a.scale(k), rim: os::glue::RIM * k * near.max((gap <= 8.0) as u8 as f32) }, Drop { at: b.scale(k), rim: os::glue::RIM * k * near }],
+            necks: vec![Neck {
+                at: rect(a.right(), a.y.max(b.y), gap, a.bottom().min(b.bottom()) - a.y.max(b.y)).scale(k),
+                across: true,
+                grown: near,
+                rim: os::glue::RIM * k * near,
+                heat: os::glue::heat(gap),
+            }],
+            ..Default::default()
+        };
+        let mut px = vec![0u32; (w * h) as usize];
+        s.paint(rect(0.0, 0.0, w, h), wide, &os::glue::look(&pal, k), &mut px);
+        for (n, p) in px.iter().enumerate() {
+            let (x, y) = ((n % wide) as f32 + 0.5, (n / wide) as f32 + 0.5);
+            let under = if a.scale(k).contains(x, y) || b.scale(k).contains(x, y) { [250.0, 250.0, 250.0] } else { [60.0 + y / h * 60.0, 90.0, 150.0 - y / h * 40.0] };
+            let c = p.to_le_bytes().map(|v| v as f32);
+            let at = (i * h as usize * wide + n) * 4;
+            for q in 0..3 {
+                all[at + q] = (c[q] + under[q] * (1.0 - c[3] / 255.0)) as u8;
+            }
+            all[at + 3] = 255;
+        }
+    }
+    os::image::save_png(out, &Pixels { w: wide as u32, h: high as u32, bgra: all })
+}
+
 fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let page = |s: &str| Page::ALL.into_iter().find(|p| format!("{p:?}").to_lowercase() == s);
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
-        "discord" | "discord-muted" | "discord-deaf" | "discord-ask" | "discord-asking" => {
+        "discord" | "discord-talking" | "discord-muted" | "discord-deaf" | "discord-ask" | "discord-asking" => {
             use os::discord::{Access, Me};
             st.cfg.bar.order.retain(|i| !matches!(i, Island::Github | Island::Disk));
             st.cfg.bar.order.insert(0, Island::Discord);
@@ -128,7 +173,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 _ => Access::Given,
             };
             let picture = st.cover.as_ref().map(|c| c.1.clone());
-            st.discord = Some((Me { name: "Ada".into(), picture: None, access, muted: name == "discord-muted", deaf: name == "discord-deaf" }, picture));
+            st.discord = Some((
+                Me { name: "Ada".into(), picture: None, access, muted: name == "discord-muted", deaf: name == "discord-deaf", room: name != "discord", talking: name == "discord-talking" },
+                picture,
+            ));
             return Some(vec![]);
         }
         "home" => What::Home,
@@ -478,7 +526,7 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
         }
         if let Some((r, c)) = out.wave {
             for i in 0..5 {
-                let h = r.h * [0.45, 0.8, 1.0, 0.6, 0.3][i];
+                let h = if c == st.pal.dim { 1.0 } else { r.h * [0.45, 0.8, 1.0, 0.6, 0.3][i] };
                 (0..(h / 4.0).ceil() as usize).for_each(|k| p.circle(r.x + i as f32 * 5.2 + 2.5, r.bottom() - 1.5 - k as f32 * 4.0, 1.5, c));
             }
         }

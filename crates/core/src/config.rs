@@ -36,7 +36,7 @@ choice!(
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(
     /// What moves behind the icons of the desktop. `Off`: the wallpaper of Windows.
-    Scene { Off, Greeting, Clock, #[serde(alias = "alarm")] Dial, Record, Year, Waves, Rain, Earth, Moon, Mars, Sagrada, Fuji, Bridge, Cyberpunk, #[serde(alias = "turtle")] Lighthouse, Contours }
+    Scene { Off, Greeting, Clock, #[serde(alias = "alarm")] Dial, Record, Year, Waves, Rain, Code, Earth, Moon, Mars, Sagrada, Fuji, Bridge, Cyberpunk, #[serde(alias = "turtle")] Lighthouse, Contours }
 );
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
@@ -160,6 +160,8 @@ pub struct General {
     pub welcomed: bool,
     /// Ask GitHub for new versions.
     pub updates: bool,
+    /// Windows dropped beside each other stick together.
+    pub glue: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -320,6 +322,7 @@ impl Default for General {
             week_starts_monday: true,
             welcomed: false,
             updates: false,
+            glue: true,
         }
     }
 }
@@ -401,7 +404,7 @@ impl Default for SearchCfg {
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
+        Self { do_not_disturb: false, in_pill: false, codes: true, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
     }
 }
 impl Default for Games {

@@ -44,6 +44,10 @@ pub struct Me {
     pub muted: bool,
     /// Hears nothing, and is not heard either.
     pub deaf: bool,
+    /// In a voice channel or a call. Only there Discord knows whether one speaks.
+    pub room: bool,
+    /// The others hear something right now.
+    pub talking: bool,
 }
 impl Me {
     pub fn silent(&self) -> bool {
@@ -56,7 +60,7 @@ impl PartialEq for Me {
             (Some(a), Some(b)) => Arc::ptr_eq(a, b),
             (a, b) => a.is_none() && b.is_none(),
         };
-        same && (&self.name, self.access, self.muted, self.deaf) == (&o.name, o.access, o.muted, o.deaf)
+        same && (&self.name, self.access, self.muted, self.deaf, self.room, self.talking) == (&o.name, o.access, o.muted, o.deaf, o.room, o.talking)
     }
 }
 
@@ -316,6 +320,7 @@ fn heard(me: &mut Me, data: &Value) -> bool {
     let (mute, deaf) = (data["mute"].as_bool(), data["deaf"].as_bool());
     me.muted = mute.unwrap_or(me.muted);
     me.deaf = deaf.unwrap_or(me.deaf);
+    me.talking &= !me.silent();
     mute.is_some() || deaf.is_some()
 }
 /// What to ask for. As in Discord itself, whoever wants to speak wants to hear again, too.
@@ -325,6 +330,13 @@ fn wanted(me: &Me, c: Cmd) -> Option<Value> {
         Cmd::Mute => Some(json!({"mute": true})),
         Cmd::Deafen => Some(json!({"deaf": !me.deaf})),
         Cmd::Ask => None,
+    }
+}
+
+/// Hear from Discord when somebody in this channel begins or stops to speak, or no longer.
+fn follow(pipe: &Pipe, room: &str, on: bool) {
+    for evt in ["SPEAKING_START", "SPEAKING_STOP"] {
+        pipe.call(json!({"nonce": "talk", "cmd": if on { "SUBSCRIBE" } else { "UNSUBSCRIBE" }, "evt": evt, "args": {"channel_id": room}}));
     }
 }
 
@@ -356,6 +368,8 @@ impl Talk {
         let mut proof = String::new();
         let mut keys = Keys::load();
         let mut renewed = false;
+        let mut own = String::new();
+        let mut room: Option<String> = None;
         if !pipe.send(0, json!({"v": 1, "client_id": CLIENT}).to_string().as_bytes()) {
             return Ok(());
         }
@@ -389,12 +403,13 @@ impl Talk {
                     match (cmd, evt) {
                         (_, "READY") => {
                             let user = &data["user"];
+                            own = user["id"].as_str().unwrap_or_default().into();
                             let name = user["global_name"].as_str().or(user["username"].as_str()).unwrap_or("Discord");
                             let url = picture_of(user);
                             if self.picture.as_ref().map(|p| &p.0) != url.as_ref() {
                                 self.picture = url.and_then(|u| Some((u.clone(), Arc::new(image::decode(&web::fetch(&u, 2 << 20, |_| {}).ok()?, 128).ok()?))));
                             }
-                            me = Some(Me { name: name.into(), picture: self.picture.as_ref().map(|p| p.1.clone()), access: Access::Needed, muted: false, deaf: false });
+                            me = Some(Me { name: name.into(), picture: self.picture.as_ref().map(|p| p.1.clone()), access: Access::Needed, muted: false, deaf: false, room: false, talking: false });
                             // A day before it ends is a good time for a new one.
                             if let Some(k) = keys.clone().filter(|k| k.until < util::now() + 86_400) {
                                 match k.renew() {
@@ -450,6 +465,8 @@ impl Talk {
                             self.ask = false;
                             pipe.call(json!({"nonce": "sub", "cmd": "SUBSCRIBE", "evt": "VOICE_SETTINGS_UPDATE", "args": {}}));
                             pipe.call(json!({"nonce": "get", "cmd": "GET_VOICE_SETTINGS", "args": {}}));
+                            pipe.call(json!({"nonce": "sub", "cmd": "SUBSCRIBE", "evt": "VOICE_CHANNEL_SELECT", "args": {}}));
+                            pipe.call(json!({"nonce": "room", "cmd": "GET_SELECTED_VOICE_CHANNEL", "args": {}}));
                             continue;
                         }
                         ("GET_VOICE_SETTINGS" | "SET_VOICE_SETTINGS", _) | (_, "VOICE_SETTINGS_UPDATE") if !wrong => {
@@ -458,6 +475,18 @@ impl Talk {
                                     m.access = Access::Given;
                                 }
                             }
+                        }
+                        ("GET_SELECTED_VOICE_CHANNEL", _) | (_, "VOICE_CHANNEL_SELECT") if !wrong => {
+                            let now = data["id"].as_str().or(data["channel_id"].as_str()).map(String::from);
+                            if now != room {
+                                room.iter().for_each(|r| follow(&pipe, r, false));
+                                now.iter().for_each(|r| follow(&pipe, r, true));
+                                room = now;
+                                me.iter_mut().for_each(|m| (m.room, m.talking) = (room.is_some(), false));
+                            }
+                        }
+                        (_, "SPEAKING_START" | "SPEAKING_STOP") if cmd == "DISPATCH" && data["user_id"].as_str() == Some(&own) => {
+                            me.iter_mut().for_each(|m| m.talking = evt == "SPEAKING_START" && m.room && !m.silent());
                         }
                         _ => {}
                     }
@@ -511,7 +540,7 @@ pub fn start(post: Post<Option<Me>>, ask: bool) -> Option<Remote> {
 mod tests {
     use super::*;
     fn me(muted: bool, deaf: bool) -> Me {
-        Me { name: "Ada".into(), picture: None, access: Access::Given, muted, deaf }
+        Me { name: "Ada".into(), picture: None, access: Access::Given, muted, deaf, room: true, talking: false }
     }
     #[test]
     fn messages_come_in_pieces() {
@@ -541,6 +570,11 @@ mod tests {
         assert!(heard(&mut m, &json!({"deaf": true})));
         assert!(m.muted && m.deaf);
         assert!(!heard(&mut m, &json!({"input": {}})));
+        let mut m = Me { talking: true, ..me(false, false) };
+        heard(&mut m, &json!({"mute": false}));
+        assert!(m.talking);
+        heard(&mut m, &json!({"mute": true}));
+        assert!(!m.talking, "nobody hears a microphone that is off");
     }
     #[test]
     fn the_proof_is_written_as_discord_reads_it() {

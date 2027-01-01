@@ -25,6 +25,7 @@ pub enum Msg {
     Players(Vec<os::media::Player>),
     Discord(Option<os::discord::Me>),
     Levels([f32; os::audio::BANDS]),
+    Voice([f32; os::audio::BANDS]),
     Sound(os::audio::Sound),
     Net(os::net::Net),
     Screens(Vec<os::power::Screen>),

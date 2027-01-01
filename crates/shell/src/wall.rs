@@ -2,6 +2,7 @@
 //!
 //! The dots are stamped from a few ready-made ones, and only where something changed, so a field that moves
 //! gently costs very little. It rests while windows cover it, while the screen is off and in battery saver.
+use crate::code;
 use crate::places;
 use crate::sights;
 use smooth_compose::dots;
@@ -23,6 +24,8 @@ pub const TOP: u8 = 15;
 pub const HOT: u8 = 16;
 /// How many dots a screen is high, about.
 const ROWS: usize = 160;
+/// Signs need finer dots, or only a few of them would fit.
+const FINE: usize = 240;
 /// How often to look whether a window covers the screen.
 const LOOK: Duration = Duration::from_millis(400);
 
@@ -46,9 +49,15 @@ impl Colors {
     pub fn of(p: &Palette) -> Colors {
         Colors { ground: if p.dark { rgb(0x0b0c0e) } else { rgb(0xe6e5e1) }, dot: p.text.alpha(1.0), accent: p.accent.alpha(1.0) }
     }
-    /// Mars is red whatever the accent is.
+    /// Mars is red whatever the accent is, and code is green.
     fn on(self, s: Scene) -> Colors {
-        Colors { accent: if s == Scene::Mars { rgb(0xe8643a) } else { self.accent }, ..self }
+        let dark = self.ground.r < 0.5;
+        match s {
+            Scene::Mars => Colors { accent: rgb(0xe8643a), ..self },
+            Scene::Code if dark => Colors { ground: rgb(0x050a07), dot: rgb(0x1cf060), accent: rgb(0xd6ffe0) },
+            Scene::Code => Colors { dot: rgb(0x0c8a3a), accent: rgb(0x063d1a), ..self },
+            _ => self,
+        }
     }
 }
 
@@ -425,6 +434,7 @@ impl Show {
             Scene::Year => self.year(f),
             Scene::Waves => self.waves(t),
             Scene::Rain => self.rain(t),
+            Scene::Code => code::draw(&mut self.grid, t),
             Scene::Earth => self.earth(f, t),
             Scene::Moon => self.luna(t),
             Scene::Mars => self.mars(t),
@@ -998,8 +1008,9 @@ fn number(c: Color) -> u32 {
 }
 
 /// How far apart the dots of a screen are, and how many there are.
-fn measure(w: usize, h: usize) -> (usize, usize, usize) {
-    let p = (h.min(w * 9 / 16) as f32 / ROWS as f32).round().max(2.0) as usize;
+fn measure(scene: Scene, w: usize, h: usize) -> (usize, usize, usize) {
+    let rows = if scene == Scene::Code { FINE } else { ROWS };
+    let p = (h.min(w * 9 / 16) as f32 / rows as f32).round().max(2.0) as usize;
     (p, w / p, h / p)
 }
 
@@ -1023,7 +1034,7 @@ pub fn sample() -> Track {
 
 /// One moment of a wallpaper, for the settings and for `--render`.
 pub fn picture(scene: Scene, colors: Colors, facts: &Facts, w: u32, h: u32, after: f32) -> Pixels {
-    let (p, gw, gh) = measure(w as usize, h as usize);
+    let (p, gw, gh) = measure(scene, w as usize, h as usize);
     let mut show = Show::new(scene, gw, gh);
     let steps = if scene == Scene::Rain { 60 } else { 1 };
     for i in 0..=steps {
@@ -1045,11 +1056,11 @@ struct Span {
     rest: (i32, i32),
 }
 impl Span {
-    fn of(all: &[Monitor]) -> Span {
+    fn of(scene: Scene, all: &[Monitor]) -> Span {
         let edge = |f: fn(&Monitor) -> i32| all.iter().map(f);
         let (x, y) = (edge(|m| m.x).min().unwrap_or(0), edge(|m| m.y).min().unwrap_or(0));
         let (w, h) = (edge(|m| m.x + m.w).max().unwrap_or(1) - x, edge(|m| m.y + m.h).max().unwrap_or(1) - y);
-        let (pitch, gw, gh) = measure(w as usize, h as usize);
+        let (pitch, gw, gh) = measure(scene, w as usize, h as usize);
         Span { x, y, pitch, w: gw, h: gh, rest: ((w - (gw * pitch) as i32) / 2, (h - (gh * pitch) as i32) / 2) }
     }
     /// Which dot of the whole each dot of a screen is. All of them have the same distance, or lines would not meet.
@@ -1062,7 +1073,7 @@ impl Span {
 
 /// One moment of a wallpaper that goes across these screens, `w` wide. Between and beside them there is nothing.
 pub fn panorama(scene: Scene, colors: Colors, facts: &Facts, all: &[Monitor], w: u32) -> Pixels {
-    let s = Span::of(all);
+    let s = Span::of(scene, all);
     let (fw, fh) = shape(all);
     let mut px = picture(scene, colors, facts, w, (w as f32 * fh / fw).round().max(1.0) as u32, 6.0);
     let k = fw / w as f32;
@@ -1077,7 +1088,7 @@ pub fn panorama(scene: Scene, colors: Colors, facts: &Facts, all: &[Monitor], w:
 }
 /// How wide and high all screens are together.
 pub fn shape(all: &[Monitor]) -> (f32, f32) {
-    let s = Span::of(all);
+    let s = Span::of(Scene::Off, all);
     let far = |f: fn(&Monitor) -> i32| all.iter().map(f).max().unwrap_or(1);
     ((far(|m| m.x + m.w) - s.x) as f32, (far(|m| m.y + m.h) - s.y) as f32)
 }
@@ -1181,7 +1192,7 @@ fn run(from: Receiver<Order>) {
         if std::mem::take(&mut fresh) {
             // A screen whose wallpaper stays the same goes on without a blink.
             let mut old: Vec<Screen> = std::mem::take(&mut screens).into_iter().filter(|s| s.canvas.alive() && order.screens.contains(&s.of)).collect();
-            let span = order.wide.then(|| Span::of(&order.screens.iter().map(|s| s.0.clone()).collect::<Vec<_>>()));
+            let span = order.wide.then(|| Span::of(order.screens.first().map_or(Scene::Off, |s| s.1), &order.screens.iter().map(|s| s.0.clone()).collect::<Vec<_>>()));
             if screens.is_empty() && old.is_empty() {
                 shared = span.as_ref().zip(order.screens.first()).map(|(s, of)| Show::new(of.1, s.w, s.h));
             }
@@ -1191,7 +1202,7 @@ fn run(from: Receiver<Order>) {
                     continue;
                 }
                 let Some(canvas) = Canvas::new(&of.0) else { continue };
-                let (pitch, w, h) = span.as_ref().map_or_else(|| measure(canvas.w, canvas.h), |s| (s.pitch, canvas.w / s.pitch, canvas.h / s.pitch));
+                let (pitch, w, h) = span.as_ref().map_or_else(|| measure(of.1, canvas.w, canvas.h), |s| (s.pitch, canvas.w / s.pitch, canvas.h / s.pitch));
                 let part = span.as_ref().map_or(vec![], |s| s.part(&of.0, w, h));
                 screens.push(Screen { of: of.clone(), canvas, show: Show::new(of.1, w, h), part, stamps: Stamps::new(pitch, order.colors.on(of.1)), was: vec![], due: now, seen: !order.hidden });
             }
@@ -1236,7 +1247,7 @@ fn run(from: Receiver<Order>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const ALL: [Scene; 16] = [
+    const ALL: [Scene; 17] = [
         Scene::Greeting,
         Scene::Clock,
         Scene::Dial,
@@ -1244,6 +1255,7 @@ mod tests {
         Scene::Year,
         Scene::Waves,
         Scene::Rain,
+        Scene::Code,
         Scene::Earth,
         Scene::Moon,
         Scene::Mars,
@@ -1263,7 +1275,7 @@ mod tests {
     fn every_wallpaper_fits_every_screen() {
         for scene in ALL {
             for (w, h) in [(2560, 1440), (1366, 768), (1080, 1920), (3440, 1440), (4480, 1440), (300, 169)] {
-                let (_, gw, gh) = measure(w, h);
+                let (_, gw, gh) = measure(scene, w, h);
                 let mut s = Show::new(scene, gw, gh);
                 for i in 0..12 {
                     s.draw(&facts(), i as f32 * 0.7);
@@ -1277,7 +1289,7 @@ mod tests {
     fn one_picture_goes_on_where_the_next_screen_begins() {
         let screen = |x, y, w, h| Monitor { id: 1, name: String::new(), x, y, w, h, scale: 1.0, primary: x == 0 };
         for all in [[screen(0, 0, 2560, 1440), screen(2560, 174, 1920, 1080)], [screen(0, 0, 1920, 1080), screen(-1920, 0, 1920, 1080)], [screen(0, 0, 1920, 1080), screen(0, 1080, 1920, 1080)]] {
-            let s = Span::of(&all);
+            let s = Span::of(Scene::Bridge, &all);
             for m in &all {
                 let (w, h) = (m.w as usize / s.pitch, m.h as usize / s.pitch);
                 let part = s.part(m, w, h);

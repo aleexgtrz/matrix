@@ -361,6 +361,57 @@ pub fn stop_listening() {
     LISTENING.fetch_add(1, Relaxed);
 }
 
+static VOICE: AtomicU32 = AtomicU32::new(0);
+/// How loud this voice gets, kept from one sentence to the next. The bits of an `f32`, in dB.
+static LOUDEST: AtomicU32 = AtomicU32::new((-14f32).to_bits());
+
+/// How loud the microphone is, about 30 times a second. This asks Windows for the level only and opens no microphone, so
+/// it knows something only while another program is listening to one.
+pub fn voice(post: Post<[f32; BANDS]>) {
+    let me = VOICE.fetch_add(1, Relaxed) + 1;
+    crate::util::thread("voice", move || {
+        let meters = || unsafe {
+            let all = enumerator()?.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE)?;
+            Ok::<Vec<IAudioMeterInformation>, Error>((0..all.GetCount()?).filter_map(|i| all.Item(i).ok()?.Activate(CLSCTX_ALL, None).ok()).collect())
+        };
+        let Ok(all) = meters() else { return };
+        let mut speech = Speech { top: f32::from_bits(LOUDEST.load(Relaxed)), last: [0.0; 5] };
+        while VOICE.load(Relaxed) == me {
+            let peak = all.iter().filter_map(|m| unsafe { m.GetPeakValue() }.ok()).fold(0.0, f32::max);
+            post(speech.step(20.0 * peak.max(1e-6).log10()));
+            LOUDEST.store(speech.top.to_bits(), Relaxed);
+            std::thread::sleep(Duration::from_millis(33));
+        }
+    });
+}
+pub fn stop_voice() {
+    VOICE.fetch_add(1, Relaxed);
+}
+/// Turns the loudness of a voice into bars. Every microphone is set differently, so it is measured against the voice itself.
+struct Speech {
+    top: f32,
+    last: [f32; 5],
+}
+impl Speech {
+    /// Between a stressed syllable and the pause after it, in dB.
+    const SPAN: f32 = 26.0;
+    /// Only a shout reaches the upper edge.
+    const ROOM: f32 = 3.0;
+    /// What is said now stands in the middle, and what was said just before moves to both sides.
+    fn step(&mut self, db: f32) -> [f32; BANDS] {
+        // Noise alone must not be blown up to a voice.
+        self.top = (self.top - 0.05).max(db).max(-34.0);
+        let now = ((db - self.top - Self::ROOM) / Self::SPAN + 1.0).clamp(0.0, 1.0).powf(1.7);
+        let was = self.last[0];
+        // Up at once, down a little slower, but fast enough to see each syllable.
+        let now = was + (now - was) * if now > was { 0.8 } else { 0.5 };
+        self.last.rotate_right(1);
+        self.last[0] = now;
+        let l = self.last;
+        [l[4] * 0.6, l[2] * 0.8, l[0], l[2] * 0.8, l[4] * 0.6]
+    }
+}
+
 /// The output that `app` plays on. Many players hide behind a name that says nothing, and then it is the usual output,
 /// or the loudest one if the usual one is silent.
 fn output_of(e: &IMMDeviceEnumerator, app: &str) -> Result<IMMDevice> {
@@ -541,6 +592,21 @@ fn fft(re: &mut [f32], im: &mut [f32]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_voice_moves_the_bars_however_loud_the_microphone_is() {
+        for loud in [-2.0, -12.0, -28.0] {
+            let mut s = Speech { top: -14.0, last: [0.0; 5] };
+            // Four syllables a second, each 24 dB above its pause.
+            let mut say = |n: std::ops::Range<i32>| -> Vec<f32> { n.map(|i| s.step(loud - 12.0 + 12.0 * (i as f32 * 0.84).sin())[2]).collect() };
+            say(0..500);
+            let v = say(500..800);
+            let (low, high) = v.iter().fold((1f32, 0f32), |(a, b), x| (a.min(*x), b.max(*x)));
+            assert!(low < 0.25 && high > 0.65 && high < 0.95, "{loud}: {low} to {high}");
+            assert!(v.iter().filter(|x| **x > 0.8).count() < v.len() / 5, "{loud}: always at the top");
+        }
+        let mut s = Speech { top: -14.0, last: [0.0; 5] };
+        assert!((0..900).all(|_| s.step(-46.0)[2] < 0.45), "noise is no voice");
+    }
     #[test]
     fn a_tone_lights_up_its_band() {
         for (hz, band) in [(90.0, 0), (250.0, 1), (700.0, 2), (2000.0, 3), (6000.0, 4)] {

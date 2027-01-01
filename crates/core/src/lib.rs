@@ -8,6 +8,8 @@ pub mod date;
 pub mod earth;
 pub mod edit;
 pub mod feeds;
+pub mod glue;
+pub mod goo;
 pub mod i18n;
 pub mod ics;
 pub mod layout;
