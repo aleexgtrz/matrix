@@ -3,6 +3,12 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Matrix: what they will notice, in plain words.
 
+## 0.8.1
+
+- Matrix busca las versiones nuevas en su dirección actual, `github.com/ne0kx/matrix`. Quien tenga la 0.8.0 debe descargar esta a mano: la anterior no puede actualizarse sola.
+
+Para instalarla, descarga `Instalar-Matrix.exe` y ábrelo. Necesita Windows 11 de 64 bits. El programa no está firmado, así que Windows puede avisar de que no reconoce la aplicación. Para seguir: *Más información* y *Ejecutar de todas formas*.
+
 ## 0.8.0
 
 La primera versión de Matrix para descargar. Es un fork de [Smooth](https://github.com/fursonek/smooth) 0.7.2, de fursonek y colaboradores.

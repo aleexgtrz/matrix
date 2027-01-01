@@ -4,7 +4,7 @@ Una barra, unos paneles y unos fondos animados para Windows 11, dibujados con pu
 
 > [!IMPORTANT]
 > **Matrix es un fork de [Smooth](https://github.com/fursonek/smooth), de [fursonek](https://github.com/fursonek) y colaboradores.**
-> La base es suya: el motor gráfico, las animaciones, la barra y la mayoría de los paneles. Matrix parte de Smooth 0.7.2 y cambia el diseño, añade los fondos, Spotify, Discord y las ventanas que se pegan. No es un proyecto oficial de Smooth: los fallos de Matrix van en [este repositorio](https://github.com/aleexgtrz/matrix/issues), no en el suyo.
+> La base es suya: el motor gráfico, las animaciones, la barra y la mayoría de los paneles. Matrix parte de Smooth 0.7.2 y cambia el diseño, añade los fondos, Spotify, Discord y las ventanas que se pegan. No es un proyecto oficial de Smooth: los fallos de Matrix van en [este repositorio](https://github.com/ne0kx/matrix/issues), no en el suyo.
 
 ![La barra de Matrix con Discord a la izquierda y el panel de Spotify abierto, sobre el fondo del faro](docs/images/matrix.png)
 
@@ -76,9 +76,9 @@ Además:
 
 ## Instalarlo
 
-Descarga **[Instalar-Matrix.exe](https://github.com/aleexgtrz/matrix/releases/latest/download/Instalar-Matrix.exe)** y ábrelo. Necesita Windows 11 de 64 bits.
+Descarga **[Instalar-Matrix.exe](https://github.com/ne0kx/matrix/releases/latest/download/Instalar-Matrix.exe)** y ábrelo. Necesita Windows 11 de 64 bits.
 
-El programa no está firmado, así que Windows puede avisar de que no reconoce la aplicación. Para seguir: *Más información* → *Ejecutar de todas formas*. Las sumas de comprobación están en la [página de la versión](https://github.com/aleexgtrz/matrix/releases/latest).
+El programa no está firmado, así que Windows puede avisar de que no reconoce la aplicación. Para seguir: *Más información* → *Ejecutar de todas formas*. Las sumas de comprobación están en la [página de la versión](https://github.com/ne0kx/matrix/releases/latest).
 
 Se desinstala desde la *Configuración* de Windows, y la barra de Windows vuelve.
 
@@ -87,7 +87,7 @@ Se desinstala desde la *Configuración* de Windows, y la barra de Windows vuelve
 Hacen falta [Rust](https://rustup.rs) y las herramientas de C++ de Visual Studio.
 
 ```powershell
-git clone https://github.com/aleexgtrz/matrix.git
+git clone https://github.com/ne0kx/matrix.git
 cd matrix
 cargo build --release --locked -p smooth-shell
 ```

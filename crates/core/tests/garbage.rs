@@ -75,7 +75,7 @@ fn network_answers() {
 fn releases() {
     feed(
         &[
-            r##"{"tag_name":"v0.3.0","html_url":"https://github.com/aleexgtrz/matrix/releases/tag/v0.3.0","body":"Hi\n## New\n- **a** [b](c) `d`\n  e","assets":[{"name":"matrix.exe","size":3000000,"digest":"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","url":"https://api.github.com/repos/aleexgtrz/matrix/releases/assets/1","browser_download_url":"https://github.com/aleexgtrz/matrix/releases/download/v0.3.0/matrix.exe"}]}"##,
+            r##"{"tag_name":"v0.3.0","html_url":"https://github.com/ne0kx/matrix/releases/tag/v0.3.0","body":"Hi\n## New\n- **a** [b](c) `d`\n  e","assets":[{"name":"matrix.exe","size":3000000,"digest":"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","url":"https://api.github.com/repos/ne0kx/matrix/releases/assets/1","browser_download_url":"https://github.com/ne0kx/matrix/releases/download/v0.3.0/matrix.exe"}]}"##,
         ],
         |t| drop(release::read(t)),
     );
