@@ -228,7 +228,8 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 "discord-asking" => Access::Asking,
                 _ => Access::Given,
             };
-            let picture = st.cover.as_ref().map(|c| c.1.clone());
+            let face = sleeve(3);
+            let picture = Some(Bitmap::new(face.w, face.h, face.bgra));
             st.discord = Some((
                 Me { name: "Ada".into(), picture: None, access, muted: name == "discord-muted", deaf: name == "discord-deaf", room: name != "discord", talking: name == "discord-talking" },
                 picture,
@@ -850,14 +851,39 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
     Ok(())
 }
 
+/// A sleeve made up for the pictures: dots that grow along some simple shape.
+fn sleeve(n: usize) -> Pixels {
+    const SIDE: u32 = 192;
+    const INKS: [(u32, u32); 6] = [(0x1b1d21, 0xff3d14), (0xe9e4da, 0x1b1d21), (0xff3d14, 0xf6efe4), (0x20343b, 0xe9c46a), (0xd9a78b, 0x5a2a27), (0x2b2b45, 0xb7c9e8)];
+    let (paper, ink) = INKS[n % INKS.len()];
+    let bgra = (0..SIDE * SIDE)
+        .flat_map(|i| {
+            let (x, y) = ((i % SIDE) as f32, (i / SIDE) as f32);
+            let cell = SIDE as f32 / 12.0;
+            let (cx, cy) = (((x / cell).floor() + 0.5) * cell, ((y / cell).floor() + 0.5) * cell);
+            let (u, v) = (cx / SIDE as f32 - 0.5, cy / SIDE as f32 - 0.5);
+            let much = match n % 6 {
+                0 => 1.0 - u.hypot(v) * 2.2,
+                1 => ((u * 9.0).sin() * 0.16 - v) * 4.0 + 0.3,
+                2 => 1.0 - ((u.hypot(v) - 0.3).abs() * 7.0),
+                3 => 0.9 - (u + 0.18).hypot(v + 0.15) * 2.6 + if v > 0.28 { 0.8 } else { 0.0 },
+                4 => 0.5 + (u - v) * 0.9,
+                _ => 0.5 + ((u + v) * 14.0).sin() * 0.5,
+            };
+            let on = (much.clamp(0.0, 1.0) * cell * 0.46 - (x + 0.5 - cx).hypot(y + 0.5 - cy) + 0.5).clamp(0.0, 1.0);
+            let part = |shift: u32| ((paper >> shift & 255) as f32 * (1.0 - on) + (ink >> shift & 255) as f32 * on) as u8;
+            [part(0), part(8), part(16), 255]
+        })
+        .collect();
+    Pixels { w: SIDE, h: SIDE, bgra }
+}
+
 /// The lists of somebody, made up.
 fn spotify(st: &mut State, part: &str) {
     use os::spotify::{Access, Ask, Item, Kind, Page, Trouble};
     st.track.iter_mut().for_each(|t| t.app = "Spotify.exe".into());
     st.music.access = if part == "-ask" { Access::Needed } else { Access::Given };
-    let cover = st.cover.as_ref().map(|c| c.1.clone());
-    st.icons.borrow_mut().insert(format!("{}demo", crate::icons::ART), cover);
-    let item = |kind, name: &str, about: &str, seconds| Item { kind, uri: format!("spotify:x:{name}"), name: name.into(), about: about.into(), picture: Some("demo".into()), seconds };
+    let item = |kind, name: &str, about: &str, seconds| Item { kind, uri: format!("spotify:x:{name}"), name: name.into(), about: about.into(), picture: Some(name.into()), seconds };
     let songs = [
         ("Northern Lights", 214),
         ("Slow Rivers", 187),
@@ -886,6 +912,12 @@ fn spotify(st: &mut State, part: &str) {
         "-trouble" => (Shelf::Lists, Ask::Lists, vec![]),
         _ => return,
     };
+    for (n, i) in items.iter().enumerate() {
+        // The songs of one album share its sleeve.
+        let like = if i.kind == Kind::Song { 0 } else { n + 1 };
+        let art = sleeve(like);
+        st.icons.borrow_mut().insert(format!("{}{}", crate::icons::ART, i.name), Some(Bitmap::new(art.w, art.h, art.bgra)));
+    }
     st.music.shelf = Some(shelf);
     st.music.page = Some(Page { ask, items, next: Some(50), trouble: (part == "-trouble").then_some(Trouble::Busy) });
 }
@@ -1150,16 +1182,9 @@ pub fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.numbers.insert(st.apps[1].id.to_lowercase(), "3".into());
     st.switch = st.wins.iter().map(|w| w.hwnd).collect();
     st.selected = 1;
-    let mut cover = vec![];
-    for y in 0..96u32 {
-        for x in 0..96u32 {
-            let d = ((x as f32 - 60.0).hypot(y as f32 - 38.0) / 26.0).min(1.0);
-            cover.extend_from_slice(&[(150.0 - 70.0 * d) as u8, (120.0 + 60.0 * (1.0 - d)) as u8, (240.0 - 60.0 * d - y as f32 * 0.6) as u8, 255]);
-        }
-    }
-    let cover = Arc::new(Pixels { w: 96, h: 96, bgra: cover });
+    let cover = Arc::new(sleeve(0));
     let tint = smooth_core::color::accent(&cover.rgba());
-    st.cover = Some((cover.clone(), Bitmap::new(96, 96, cover.bgra.clone()), tint));
+    st.cover = Some((cover.clone(), Bitmap::new(cover.w, cover.h, cover.bgra.clone()), tint));
     st.track = Some(os::media::Track {
         app: "MSEdge".into(),
         title: "Northern Lights".into(),
