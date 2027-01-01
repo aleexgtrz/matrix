@@ -118,7 +118,28 @@ choice!(
 );
 choice!(
     /// What moves behind the icons of the desktop. `Off`: the wallpaper of Windows.
-    Scene { Off, Greeting, Clock, #[serde(alias = "alarm")] Dial, Record, Year, Waves, Rain, Code, Earth, Moon, Mars, Sagrada, Fuji, Bridge, Cyberpunk, #[serde(alias = "turtle")] Lighthouse, Contours }
+    Scene {
+        Off,
+        Greeting,
+        Clock,
+        #[serde(alias = "alarm")]
+        Dial,
+        Record,
+        Year,
+        Waves,
+        Rain,
+        Code,
+        Earth,
+        Moon,
+        Mars,
+        Sagrada,
+        Fuji,
+        Bridge,
+        Cyberpunk,
+        #[serde(alias = "turtle")]
+        Lighthouse,
+        Contours
+    }
 );
 choice!(Theme { Dark, Light, Auto });
 choice!(
