@@ -3,7 +3,7 @@ use super::home::ago;
 use crate::icons::BIG;
 use crate::state::*;
 use crate::ui::*;
-use smooth_core::i18n::{plural, tr};
+use smooth_core::i18n::{pair, plural, tr};
 use smooth_core::stash::{StashItem, StashKind};
 use smooth_core::{rect, Rect};
 
@@ -33,8 +33,9 @@ pub fn draw(ui: &mut Ui) {
     ui.bare_field(rect(top.x - 6.0, top.y, top.w + 6.0, top.h), Field::Clips, tr("Search what you copied"), Some(g::SEARCH), 14.0);
     a.cut_top(8.0);
     if st.clips.is_empty() {
-        if !st.draft(Field::Clips).trim().is_empty() {
-            return ui.empty(a, g::SEARCH, tr("Nothing found"), st.draft(Field::Clips));
+        let q = st.query(Field::Clips);
+        if !q.trim().is_empty() {
+            return ui.empty(a, g::SEARCH, tr("Nothing found"), &q);
         }
         if !st.cfg.feeds.clipboard {
             ui.empty(rect(a.x, a.y, a.w, a.h - 40.0), g::STASH, tr("What you copy is not remembered"), tr("You decide that in the settings, under Privacy"));
@@ -136,7 +137,7 @@ fn row(ui: &mut Ui, i: &StashItem, r: Rect, n: usize) {
         ui.picture(&IconRef::File(f.first().cloned().unwrap_or_default()), r.cut_left(26.0).center(26.0, 26.0));
         r.cut_left(10.0);
     }
-    ui.text(&title(i), r, 13.0, 400, c.text);
+    ui.p.verbatim(|| ui.text(&title(i), r, 13.0, 400, c.text));
 }
 
 fn base(path: &str) -> &str {
@@ -165,7 +166,7 @@ pub fn title(i: &StashItem) -> String {
 /// A few words more.
 pub fn about(i: &StashItem) -> String {
     match &i.kind {
-        StashKind::Image(_) => i.picture.map_or(String::new(), |p| format!("{} × {}", p.w, p.h)),
+        StashKind::Image(_) => i.picture.map_or(String::new(), |p| smooth_core::i18n::together(format!("{} × {}", p.w, p.h))),
         StashKind::Code { from, .. } => tr("Code from {}").replace("{}", from),
         StashKind::Text(t) => match t.chars().filter(|c| !c.is_whitespace()).count() {
             n if n > 60 && i.link().is_none() => plural(n as u64, "character", "characters"),
@@ -203,7 +204,7 @@ pub fn tile(ui: &Ui, i: &StashItem, r: Rect, radius: f32) {
         }
         StashKind::Image(_) => g::PICTURE,
     };
-    ui.p.fill(r, radius, c.track);
+    ui.plate(r, radius, c.track);
     ui.p.icon(sign, r, (r.h * 0.4).min(22.0), c.dim);
 }
 
@@ -226,24 +227,29 @@ pub fn shot(ui: &mut Ui) {
     let mut a = ui.p.area().inset(SHOT_PAD, SHOT_PAD);
     let mut foot = a.cut_bottom(SHOT_FOOT);
     a.cut_bottom(8.0);
+    ui.plate(a, 18.0, c.well);
     if let Some(b) = st.icon(&format!("{BIG}{p}")) {
         let (w, h) = (b.w as f32, b.h as f32);
         let k = (a.w / w).min(a.h / h).min(2.0);
         let r = a.center(w * k, h * k);
         ui.p.image(&b, r, if r.h > a.h - 2.0 && r.w > a.w - 2.0 { 18.0 } else { 6.0 }, 1.0);
     }
-    let s = ui.spot(a, &format!("{}: {}", tr("Screenshot"), tr("Draw on it")), 18.0, Act::Edit(p.into()));
+    let s = ui.spot(a, &pair(tr("Screenshot"), tr("Draw on it")), 18.0, Act::Edit(p.into()));
     s.alt = Act::Open(What::Menu(Menu::Stash(i.id)));
     s.take = Some(i.id);
     // Light over it would only dull the picture.
     s.glow = None;
     let keep = if i.pinned { (g::UNPIN, tr("Unpin")) } else { (g::PIN, tr("Keep")) };
+    let read = (st.reads == Some(true)).then(|| (g::TEXT, tr("Copy the text in it"), Act::Words(p.into())));
     for (glyph, label, act) in [
         (g::DELETE, tr("Delete"), Act::StashDelete(i.id)),
         (keep.0, keep.1, Act::StashPin(i.id)),
         (g::FOLDER, tr("Show in folder"), Act::Reveal(p.into())),
         (g::EDIT, tr("Draw on it"), Act::Edit(p.into())),
-    ] {
+    ]
+    .into_iter()
+    .chain(read)
+    {
         ui.icon_button(foot.cut_right(36.0).center(34.0, 34.0), glyph, label, act);
     }
     foot.cut_left(8.0);

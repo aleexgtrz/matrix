@@ -1,7 +1,7 @@
 //! Fetching documents, and new versions of the program.
 use std::ffi::c_void;
 use windows::core::*;
-use windows::Win32::Foundation::E_INVALIDARG;
+use windows::Win32::Foundation::{ERROR_FILE_TOO_LARGE, E_INVALIDARG};
 use windows::Win32::Networking::WinHttp::*;
 
 struct Handle(*mut c_void);
@@ -25,7 +25,11 @@ impl Drop for Handle {
 const LIMIT: usize = 8 << 20;
 
 pub fn get(url: &str) -> Result<String> {
-    fetch(url, LIMIT, |_| {}).map(|b| String::from_utf8_lossy(&b).into_owned())
+    get_up_to(url, LIMIT)
+}
+/// The same for what may be longer.
+pub fn get_up_to(url: &str, limit: usize) -> Result<String> {
+    fetch(url, limit, |_| {}).map(|b| String::from_utf8_lossy(&b).into_owned())
 }
 /// Send a form, and get what the server answers.
 pub fn post(url: &str, form: &str) -> Result<String> {
@@ -57,7 +61,7 @@ fn status(code: u32) -> HRESULT {
     HRESULT(0x8019_0000u32 as i32 | code as i32)
 }
 
-/// Not more than about `limit` bytes. `so_far` hears how many there are.
+/// What is longer than `limit` bytes is an error: a part of it could be taken for the whole. `so_far` hears how many there are.
 pub fn fetch(url: &str, limit: usize, so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
     ask(url, None, limit, so_far)
 }
@@ -105,8 +109,11 @@ fn send(verb: &str, url: &str, head: &str, body: &[u8], follow: bool, limit: usi
         loop {
             let mut n = 0;
             WinHttpReadData(r.0, b.as_mut_ptr() as _, b.len() as u32, &mut n)?;
-            if n == 0 || out.len() > limit {
+            if n == 0 {
                 break;
+            }
+            if out.len() + n as usize > limit {
+                return Err(ERROR_FILE_TOO_LARGE.into());
             }
             out.extend_from_slice(&b[..n as usize]);
             so_far(out.len());

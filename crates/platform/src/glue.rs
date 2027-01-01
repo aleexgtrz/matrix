@@ -2,7 +2,7 @@
 //! dragged, puts windows next to each other, and paints the liquid around them. While nothing
 //! is dragged and nothing sticks together it sleeps.
 use crate::util::{hwnd, id};
-use crate::wins::{class, click_through, cloaked, on_taskbar};
+use crate::wins::{class, click_through, cloaked, stays};
 use smooth_core::color::Palette;
 use smooth_core::glue::{nearest, Group, Near, Other, Pane, Seam, Side};
 use smooth_core::goo::{Drop, Grip, Look, Neck, Scene};
@@ -258,7 +258,7 @@ fn all_windows() -> Vec<(isize, Rect, bool)> {
             .filter(|h| !matches!(class(*h).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"))
             .filter_map(|h| {
                 let r = seen(id(h)).filter(|r| r.w > 0.0 && r.h > 0.0)?;
-                Some((id(h), r, on_taskbar(h) && stands(id(h))))
+                Some((id(h), r, stays(id(h)) && stands(id(h))))
             })
             .collect()
     }
@@ -661,7 +661,7 @@ impl Glue {
     }
 
     fn start(&mut self, h: isize) {
-        if self.pull.is_some() || !on_taskbar(hwnd(h)) || !movable(h) {
+        if self.pull.is_some() || !stays(h) || !movable(h) {
             return;
         }
         let Some(start) = seen(h) else { return };

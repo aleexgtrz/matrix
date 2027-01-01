@@ -30,7 +30,7 @@ pub fn ratio(st: &State) -> f32 {
     if !st.across() {
         return 9.0 / 16.0;
     }
-    let (w, h) = crate::wall::shape(&st.displays);
+    let (w, h) = crate::wall::shape(&st.monitors);
     (h / w).clamp(0.2, 0.7)
 }
 /// How many are next to each other.
@@ -80,7 +80,7 @@ pub fn draw(ui: &mut Ui) {
     let w = ui.p.measure(tr("Cancel"), 13.0, 600) + 36.0;
     ui.button(head.cut_right(w), None, tr("Cancel"), Kind::Normal, Act::Open(What::Settings(Page::Wall)));
     head.cut_right(12.0);
-    let place = match st.wall_place().and_then(|n| st.displays.iter().position(|m| m.name == n)) {
+    let place = match st.wall_place().and_then(|n| st.monitors.iter().position(|m| m.name == n)) {
         Some(i) => format!("{} · {} {}", tr("Preview"), tr("Display"), i + 1),
         None if st.across() => format!("{} · {}", tr("Preview"), tr("Across all screens")),
         None => tr("Preview").to_string(),
@@ -96,7 +96,7 @@ pub fn draw(ui: &mut Ui) {
     for (i, s) in choices(st).iter().skip(page * n).take(n).enumerate() {
         let r = rect(a.x + i as f32 * (tile(st, ctx) + GAP), a.y, tile(st, ctx), high + NAME);
         let (on, shot) = (*s == now, rect(r.x, r.y, r.w, high));
-        match if *s == Scene::Off { st.wallpaper.clone() } else { Some(if st.across() { wide_small(st, *s) } else { small(st, *s) }) } {
+        match if *s == Scene::Off { st.desktops.values().next().cloned() } else { Some(if st.across() { wide_small(st, *s) } else { small(st, *s) }) } {
             Some(b) => ui.p.image(&b, shot, 10.0, 1.0),
             None => ui.p.fill(shot, 10.0, c.card),
         }

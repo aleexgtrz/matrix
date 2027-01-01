@@ -17,6 +17,8 @@ const HEAD: f32 = 44.0;
 const ROW: f32 = 48.0;
 const ROWS: f32 = 6.0;
 const COVER_SIDE: f32 = 36.0;
+/// The words of the song, in place of all that.
+const WORDS: f32 = 238.0;
 
 /// How tall the player is, without anything of Spotify.
 pub fn player_height(st: &State) -> f32 {
@@ -35,6 +37,9 @@ fn has_head(st: &State) -> bool {
 }
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let mut h = player_height(st);
+    if super::home::reads(st) {
+        return (420.0, (h + GAP + WORDS).min(ctx.h - 90.0));
+    }
     if here(st) {
         h += GAP + TABS;
     }
@@ -83,12 +88,19 @@ pub fn trouble(t: Trouble) -> &'static str {
 /// Everything under the player. `a` is what is left of the panel.
 pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
-    if !here(st) {
-        return;
-    }
     let mut a = ui.p.area().inset(PAD, 0.0);
     a.cut_top(player_height(st) - PAD + GAP);
     a.cut_bottom(PAD - 6.0);
+    if super::home::reads(st) {
+        match super::home::words_height(st) {
+            h if h > 0.0 => ui.out.body = Some((a, h)),
+            _ => super::home::no_words(ui, a),
+        }
+        return;
+    }
+    if !here(st) {
+        return;
+    }
     let mut line = a.cut_top(TABS);
     // Theirs, and as they have drawn it: that is what they ask for.
     let sign = line.cut_left(24.0).center(22.0, 22.0);
@@ -174,6 +186,9 @@ fn click(st: &State, i: &Item, n: usize) -> Act {
 }
 
 pub fn body(ui: &mut Ui) {
+    if super::home::reads(ui.st) {
+        return super::home::words(ui);
+    }
     let (st, c) = (ui.st, ui.c);
     let Some(page) = &st.music.page else { return };
     let mut a = ui.p.area();
