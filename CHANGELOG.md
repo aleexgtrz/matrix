@@ -1,7 +1,28 @@
 # Changes
 
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
-those who use Smooth: what they will notice, in plain words.
+those who use Matrix: what they will notice, in plain words.
+
+## 0.8.0
+
+La primera versión de Matrix para descargar. Es un fork de [Smooth](https://github.com/fursonek/smooth) 0.7.2, de fursonek y colaboradores.
+
+### Lo que añade Matrix
+
+- Un diseño de puntos propio para la barra, los paneles y las cifras.
+- Diecisiete fondos de escritorio animados. Uno puede extenderse por todas las pantallas.
+- Spotify en el panel de la música: listas, biblioteca y búsqueda. Requiere Spotify Premium.
+- Un elemento para Discord, con tu foto, el micrófono y los auriculares.
+- Ventanas que se pegan: se mueven, se redimensionan y se minimizan juntas.
+- Un campo de búsqueda en la barra, y elementos propios para la música, el temporizador y el portapapeles.
+- El color de acento y la tipografía que quieras.
+- Catalán.
+
+### Instalarlo
+
+- Descarga `Instalar-Matrix.exe` y ábrelo. Necesita Windows 11 de 64 bits.
+- El programa no está firmado, así que Windows puede avisar de que no reconoce la aplicación. Para seguir: *Más información* y *Ejecutar de todas formas*. Las sumas de comprobación están en `SHA256SUMS.txt`.
+- `matrix.exe` es el mismo programa. Lo usan las actualizaciones.
 
 ## 0.6.0
 

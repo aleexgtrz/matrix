@@ -76,7 +76,15 @@ Además:
 
 ## Instalarlo
 
-Todavía no hay una versión para descargar: hay que compilarlo. Hacen falta Windows 11, [Rust](https://rustup.rs) y las herramientas de C++ de Visual Studio.
+Descarga **[Instalar-Matrix.exe](https://github.com/aleexgtrz/matrix/releases/latest/download/Instalar-Matrix.exe)** y ábrelo. Necesita Windows 11 de 64 bits.
+
+El programa no está firmado, así que Windows puede avisar de que no reconoce la aplicación. Para seguir: *Más información* → *Ejecutar de todas formas*. Las sumas de comprobación están en la [página de la versión](https://github.com/aleexgtrz/matrix/releases/latest).
+
+Se desinstala desde la *Configuración* de Windows, y la barra de Windows vuelve.
+
+### Compilarlo
+
+Hacen falta [Rust](https://rustup.rs) y las herramientas de C++ de Visual Studio.
 
 ```powershell
 git clone https://github.com/aleexgtrz/matrix.git
@@ -90,13 +98,7 @@ Para probarlo junto a la barra de Windows, sin cambiar nada:
 target\release\matrix.exe --try
 ```
 
-Para instalarlo:
-
-```powershell
-target\release\matrix.exe --install
-```
-
-`matrix.exe --quit` lo cierra. Se desinstala desde la *Configuración* de Windows, y la barra de Windows vuelve.
+`--quit` lo cierra y `--install` lo instala.
 
 ## Conectar Spotify y Discord
 

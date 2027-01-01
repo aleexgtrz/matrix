@@ -32,7 +32,7 @@ jobs:
       - run: cargo build --release --locked -p smooth-shell
       - name: It says what it should
         run: test "$(target/release/matrix.exe --version | tr -d '\r')" = "Matrix ${TAG#v}"
-      - run: mkdir out && cp target/release/matrix.exe notes.md out && cd out && sha256sum -t matrix.exe > SHA256SUMS.txt
+      - run: mkdir out && cp target/release/matrix.exe notes.md out && cp target/release/matrix.exe out/Instalar-Matrix.exe && cd out && sha256sum -t matrix.exe Instalar-Matrix.exe > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: release
@@ -63,6 +63,7 @@ jobs:
       - name: Attest build provenance
         uses: actions/attest@v4
         with:
-          subject-path: out/matrix.exe
+          subject-path: out/*.exe
+      # The first of the two installs itself when it is opened, because of its name.
       # Running copies look for a file of this name, and compare it with the sum GitHub keeps.
-      - run: gh release create "$TAG" out/matrix.exe out/SHA256SUMS.txt --verify-tag --title "Matrix ${TAG#v}" --notes-file out/notes.md
+      - run: gh release create "$TAG" out/Instalar-Matrix.exe out/matrix.exe out/SHA256SUMS.txt --verify-tag --title "Matrix ${TAG#v}" --notes-file out/notes.md
