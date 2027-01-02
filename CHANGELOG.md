@@ -3,6 +3,11 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Matrix: what they will notice, in plain words.
 
+## 0.9.1
+
+- A new look from the start: music, Steam and Discord on the left, your apps in the middle, the clock on the right, icons in colour and a live wallpaper. If you already use Matrix, your settings stay as they are.
+- Steam and Discord stay off the bar on computers that do not have them.
+
 ## 0.9.0
 
 - Steam on the bar: your games by their covers, with the hours you have played, one click away. It needs no account; switch it on in *Settings*.

@@ -224,7 +224,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }
             st.cfg.bar.order.insert(0, Island::Discord);
             let access = match name {
-                "discord-ask" => Access::Needed,
+                "discord-ask" => {
+                    st.apps.push(os::apps::App { id: "Discord".into(), name: "Discord".into(), ..Default::default() });
+                    Access::Needed
+                }
                 "discord-asking" => Access::Asking,
                 _ => Access::Given,
             };
@@ -888,6 +891,7 @@ fn sleeve(n: usize) -> Pixels {
 /// The games of somebody, made up.
 fn steam(st: &mut State) {
     use smooth_core::steam::Game;
+    st.apps.push(os::apps::App { id: "Steam".into(), name: "Steam".into(), ..Default::default() });
     for i in [Island::Github, Island::Disk] {
         st.cfg.bar.put(i, None);
     }
@@ -1134,7 +1138,9 @@ pub fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();
     cfg.bar.order = vec![Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Music, Island::Search, Island::Apps, Island::Disk];
+    cfg.bar.left = vec![];
     cfg.bar.right = vec![Island::ShowDesktop];
+    (cfg.home.notifications, cfg.look.scene) = (true, Scene::Off);
     cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0 });
     cfg.feeds.github = "ada".into();
     cfg.bar.hidden_apps = vec!["Hidden".into()];

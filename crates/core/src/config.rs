@@ -1149,14 +1149,14 @@ impl Default for Look {
     fn default() -> Self {
         Self {
             theme: Theme::Dark,
-            glass: Glass::Solid,
-            tint: 0.95,
+            glass: Glass::Live,
+            tint: 0.43,
             shadows: 100.0,
             corners: 100.0,
             border: Border::Normal,
             accent: SIGNAL.into(),
-            grey_icons: true,
-            scene: Scene::Off,
+            grey_icons: false,
+            scene: Scene::Earth,
             scenes: BTreeMap::new(),
             wide: false,
             font: String::new(),
@@ -1174,20 +1174,20 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Cpu, Clipboard, Timer, Status, Pill, Music, Apps],
-            left: vec![],
-            right: vec![],
-            locked: false,
-            all_screens: true,
+            order: vec![Pill, Apps],
+            left: vec![Music, Steam, Discord],
+            right: vec![Timer, Clipboard, Tray, Status, ShowDesktop],
+            locked: true,
+            all_screens: false,
             screens: BTreeMap::new(),
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
-            hide: Hide::Never,
+            hide: Hide::Covered,
             edge_glow: true,
             line: false,
             on_alert: false,
             reserve_space: true,
-            distance: 8.0,
+            distance: 10.0,
             backing: Backing::Off,
             icon_size: 26.0,
             magnify: true,
@@ -1226,7 +1226,7 @@ impl Default for Bar {
             tray_order: vec![],
             by_tray: vec![],
             tray_hidden: vec![],
-            tray_arrow: false,
+            tray_arrow: true,
         }
     }
 }
@@ -1234,7 +1234,7 @@ impl Default for QuickCfg {
     fn default() -> Self {
         use Tile::*;
         Self {
-            tiles: vec![Network, Bluetooth, Sound, Power, Quiet, Focus, Theme, Screenshot, ColourPicker, NightLight, Cast, Accessibility],
+            tiles: vec![Network, Bluetooth, Sound, Quiet, Focus, Theme, Screenshot, ColourPicker, NightLight, Cast, Accessibility, Power],
             percent: false,
             all_screens: false,
             chime: false,
@@ -1264,12 +1264,12 @@ impl Default for PillCfg {
 }
 impl Default for Home {
     fn default() -> Self {
-        Self { media: true, new_songs: false, todo: true, notifications: true, calendar: true, focus_minutes: 25, break_minutes: 0, timers: [5, 15], remind_minutes: 0, ring: false }
+        Self { media: true, new_songs: false, todo: true, notifications: false, calendar: true, focus_minutes: 25, break_minutes: 0, timers: [5, 15], remind_minutes: 0, ring: false }
     }
 }
 impl Default for WeatherCfg {
     fn default() -> Self {
-        Self { town: None, units: Units::Celsius, air: false }
+        Self { town: None, units: Units::Celsius, air: true }
     }
 }
 impl Default for SearchCfg {
@@ -1306,7 +1306,7 @@ impl Default for Alerts {
             over_full: false,
             seconds: 6,
             shots: true,
-            downloads: false,
+            downloads: true,
             muted: vec![],
             no_flash: vec![],
         }
@@ -1319,7 +1319,7 @@ impl Default for Games {
 }
 impl Default for Feeds {
     fn default() -> Self {
-        Self { github: String::new(), calendars: vec![], clipboard: true, skip_secrets: true, forget_days: 0, remember: Stash::OTHERS }
+        Self { github: String::new(), calendars: vec![], clipboard: true, skip_secrets: true, forget_days: 1, remember: Stash::OTHERS }
     }
 }
 
@@ -1370,6 +1370,17 @@ impl Config {
             accounts: section(&t, "accounts"),
             tools: section(&t, "tools"),
         };
+        // Whoever has put the islands somewhere does not get those of the beginning in between.
+        let first = Bar::default();
+        let moved = (&c.bar.order, &c.bar.left, &c.bar.right) != (&first.order, &first.left, &first.right);
+        if let Some(b) = t.get("bar").filter(|_| moved) {
+            let bar = &mut c.bar;
+            for (k, row) in [("left", &mut bar.left), ("right", &mut bar.right)] {
+                if b.get(k).is_none() {
+                    row.clear();
+                }
+            }
+        }
         // Up to 0.6 there was one row, and at its end the button for the desktop went to the corner by itself.
         if t.get("bar").is_some_and(|b| b.get("right").is_none()) && c.bar.order.last() == Some(&Island::ShowDesktop) {
             c.bar.put(Island::ShowDesktop, Some(Zone::Right));
@@ -1548,14 +1559,14 @@ mod tests {
     }
     #[test]
     fn a_reset_touches_only_what_it_names() {
-        let mut c = Config::default();
+        let mut c = Config { bar: in_one_row(), ..Default::default() };
         c.bar.pins = Some(vec!["a".into()]);
         c.bar.tray_pins = vec!["vpn".into()];
         (c.bar.hide, c.bar.icon_size, c.look.tint) = (Hide::Always, 30.0, 0.9);
         let new = c.reset(&["bar.hide", "look.tint"]);
         assert_eq!(new, Config { look: Look { tint: Look::default().tint, ..c.look.clone() }, bar: Bar { hide: Bar::default().hide, ..c.bar.clone() }, ..c.clone() });
         assert_eq!(c.reset(&["bar.pins", "bar.none", "none.at_all"]).bar.pins, None);
-        assert_eq!((c.bar.zone(Island::Tray), c.reset(&["bar.order"]).bar.zone(Island::Tray)), (None, Some(Zone::Middle)));
+        assert_eq!((c.bar.zone(Island::Tray), c.reset(&["bar.order", "bar.left", "bar.right"]).bar.zone(Island::Tray)), (None, Some(Zone::Right)));
     }
     #[test]
     fn timers_of_ones_own_stay_sensible() {
@@ -1695,8 +1706,7 @@ mod tests {
         c.bar.profiles.insert("a".into(), Profile { name: "Work".into(), command: "\"C:\\b.exe\" --profile=2".into(), ..Default::default() });
         assert!(!Config::parse("[bar]\nall_screens = false").bar.floating_panels);
         c.bar.floating_panels = true;
-        assert!(!c.bar.order.contains(&Island::ShowDesktop));
-        c.bar.order.push(Island::ShowDesktop);
+        c.bar.put(Island::ShowDesktop, Some(Zone::Middle));
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
         c.bar.pins = Some(vec![]);
         assert!(Config::parse(&toml::to_string_pretty(&c).unwrap()).bar.profiles.is_empty(), "nobody needs it any more");
@@ -1815,10 +1825,25 @@ mod tests {
         assert_eq!((old.order[0], old.right.len()), (ShowDesktop, 0));
         assert_eq!(Config::parse("[bar]\nright = []\norder = ['status', 'pill', 'apps', 'show-desktop']").bar.order[3], ShowDesktop);
     }
+    /// As the bar was at the beginning once, and can still be.
+    fn in_one_row() -> Bar {
+        use Island::*;
+        Bar { order: vec![Disk, Memory, Cpu, Clipboard, Timer, Status, Pill, Music, Apps], left: vec![], right: vec![], tray_arrow: false, ..Default::default() }
+    }
+    #[test]
+    fn whoever_has_put_the_islands_somewhere_keeps_them_there() {
+        use Island::*;
+        let b = Config::parse("[bar]\norder = ['status', 'pill', 'apps']\ntray_arrow = false").bar;
+        assert_eq!((b.left.len(), &b.order[..], b.right.len()), (0, &[Status, Pill, Apps][..], 0));
+        for nothing in ["", "[bar]\nmagnify = false", "[bar]\norder = 7"] {
+            let (b, new) = (Config::parse(nothing).bar, Bar::default());
+            assert_eq!((b.left, b.order, b.right), (new.left, new.order, new.right), "{nothing}");
+        }
+    }
     #[test]
     fn a_ready_made_layout_moves_what_is_there() {
         use Island::*;
-        let mut b = Bar::default();
+        let mut b = in_one_row();
         assert_eq!(b.layout(), Some(Layout::Middle));
         b.put(Github, Some(Zone::Middle));
         b.put(ShowDesktop, Some(Zone::Right));
@@ -1834,13 +1859,13 @@ mod tests {
         b.put(Status, Some(Zone::Right));
         assert_eq!(b.layout(), None);
         b.reset_layout();
-        assert_eq!((&b.left[..], &b.order[..], &b.right[..]), (&[][..], &[Disk, Memory, Cpu, Clipboard, Timer, Tray, Status, Pill, Music, Apps][..], &[][..]));
+        assert_eq!((&b.left[..], &b.order[..], &b.right[..]), (&[Music, Steam, Discord][..], &[Pill, Apps][..], &[Timer, Clipboard, Tray, Status, ShowDesktop][..]));
     }
     #[test]
     fn arranging_a_layout_keeps_hidden_islands_hidden() {
         use Island::*;
-        // Default bar has ShowDesktop, Tray, and extra widgets hidden: Middle -> Windows -> Middle keeps them hidden.
-        let mut b = Bar::default();
+        // ShowDesktop, Tray, and extra widgets are hidden: Middle -> Windows -> Middle keeps them hidden.
+        let mut b = in_one_row();
         b.arrange(Layout::Windows);
         assert_eq!(b.layout(), Some(Layout::Windows));
         assert_eq!((&b.left[..], &b.order[..], &b.right[..]), (&[Apps][..], &[Pill][..], &[Disk, Memory, Cpu, Clipboard, Timer, Music, Status][..]));
@@ -1861,7 +1886,7 @@ mod tests {
 
         // Hiding Apps, Pill, Status, Tray, ShowDesktop, or widgets keeps them hidden and preserves layout classification.
         for hidden in [Apps, Pill, Status] {
-            let mut b = Bar::default();
+            let mut b = in_one_row();
             b.put(hidden, None);
             assert_eq!(b.layout(), Some(Layout::Middle), "{hidden:?}");
             b.arrange(Layout::Windows);
@@ -1873,15 +1898,15 @@ mod tests {
         }
 
         // Custom layouts still report None.
-        let mut custom = Bar::default();
+        let mut custom = in_one_row();
         custom.put(Apps, Some(Zone::Left));
         assert_eq!(custom.layout(), None);
-        let mut custom = Bar::default();
+        let mut custom = in_one_row();
         custom.put(Apps, None);
         custom.put(Status, Some(Zone::Right));
         custom.put(Disk, Some(Zone::Left));
         assert_eq!(custom.layout(), None);
-        let mut custom = Bar::default();
+        let mut custom = in_one_row();
         for fixed in [Apps, Pill, Status] {
             custom.put(fixed, None);
         }
@@ -1892,7 +1917,9 @@ mod tests {
     fn a_bar_on_some_screens() {
         let all = ["main", "left", "strip"];
         let mut b = Config::parse("[bar]\nmagnify = false").bar;
-        assert_eq!(b.bars(&all), [0, 1, 2], "as before there was a choice");
+        assert_eq!(b.bars(&all), [0], "only the main one until somebody wants more");
+        b.all_screens = true;
+        assert_eq!(b.bars(&all), [0, 1, 2]);
         b.toggle_screen("strip", &all);
         assert_eq!((b.bars(&all), b.bars(&["main", "strip", "new"])), (vec![0, 1], vec![0, 2]));
         b.toggle_screen("main", &all);
@@ -1935,7 +1962,7 @@ mod tests {
     }
     #[test]
     fn the_distance_stays_sane() {
-        for (raw, is) in [("20", 20.0), ("-4.0", 0.0), ("90.0", 24.0), ("7.6", 8.0), ("nan", 8.0), ("'lots'", 8.0)] {
+        for (raw, is) in [("20", 20.0), ("-4.0", 0.0), ("90.0", 24.0), ("7.6", 8.0), ("nan", 8.0), ("'lots'", 10.0)] {
             assert_eq!(Config::parse(&format!("[bar]\ndistance = {raw}")).bar.distance, is, "distance = {raw}");
         }
     }
@@ -1971,7 +1998,7 @@ mod tests {
     #[test]
     fn one_bad_value_costs_one_value() {
         let c = Config::parse("[look]\ntint = \"lots\"\nglass = \"solid\"\n[general]\nname = \"Ola\"\nsize = \"gigantic\"\n[bar]\norder = [\"cpu\", \"cpu\"]\n");
-        assert_eq!((c.look.glass, c.look.tint, c.general.name.as_str(), c.general.size), (Glass::Solid, 0.95, "Ola", 100.0));
+        assert_eq!((c.look.glass, c.look.tint, c.general.name.as_str(), c.general.size), (Glass::Solid, Look::default().tint, "Ola", 100.0));
         for must in [Island::Pill, Island::Apps, Island::Status] {
             assert_eq!(c.bar.order.iter().filter(|i| **i == must).count(), 1);
         }

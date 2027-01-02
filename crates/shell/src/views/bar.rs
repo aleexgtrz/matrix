@@ -680,6 +680,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Music => return if f.down { playing_briefly(f, st) } else { music(f, st, ctx) },
         Island::Discord => return discord(f, st),
         Island::Timer if st.timer.is_some() => return if f.down { brief(f, st, Pill::Timer) } else { timer(f, st) },
+        // It is there from the beginning, also for those who have no Steam.
+        Island::Steam if !st.apps.iter().any(|a| a.name == "Steam") => return,
         Island::Timer | Island::Clipboard | Island::Steam => {
             let glyph = match i {
                 Island::Timer => g::TIMER,
@@ -1306,7 +1308,7 @@ fn discord(f: &mut Flow, st: &State) {
     let side = f.h - 12.0;
     let Some((me, picture)) = &st.discord else {
         // Without a registration it would never come, so it says what is missing.
-        if st.cfg.accounts.discord().is_none() {
+        if st.cfg.accounts.discord().is_none() && st.apps.iter().any(|a| a.name == "Discord") {
             if f.down {
                 // There is no room for words.
                 return f.add(H, |ui, r| {
@@ -2016,7 +2018,7 @@ mod tests {
             for i in Island::ALL.iter().copied() {
                 let (w, h) = size(&st, &sh, ctx, i);
                 assert_eq!(w, if i == Island::Pill { PILL_H } else { H }, "{i:?}");
-                assert!(h > 0.0 || matches!(i, Island::Tray | Island::Discord), "{i:?}");
+                assert!(h > 0.0 || matches!(i, Island::Tray | Island::Discord | Island::Steam), "{i:?}");
             }
             assert_eq!(size(&st, &sh, ctx, Island::Pill).1, pill_slot(&st, &sh));
             // Pointed at it says all, and is as wide as on a bar that lies.

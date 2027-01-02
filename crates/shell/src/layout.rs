@@ -55,7 +55,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     // Nor is there an island for music when nothing plays, unless its player is open, or one for Discord while it is closed.
     items.retain(|i| match i.kind {
         Island::Music => i.w > 0.0 || grown.is_some_and(|g| g.0 == Island::Music),
-        Island::Tray | Island::Discord => i.w > 0.0,
+        Island::Tray | Island::Discord | Island::Steam => i.w > 0.0,
         _ => true,
     });
     // A panel that grows out of the pill brings it back while it is open.
@@ -170,8 +170,8 @@ pub fn no_room(st: &State, sh: &Shared, mut ctx: Ctx) -> Vec<Island> {
     let there = islands(st, sh, &mut ctx, None);
     let empty_tray = st.cfg.bar.edge.turn(bar::size(st, sh, ctx, Island::Tray)).0 == 0.0;
     let idle_pill = st.pill_away(ctx.monitor);
-    // Without music there is nothing to make room for, and the same goes for Discord.
-    let nothing = |i: Island| matches!(i, Island::Music | Island::Discord) && st.cfg.bar.edge.turn(bar::size(st, sh, ctx, i)).0 == 0.0;
+    // Without music there is nothing to make room for, and the same goes for Discord and Steam.
+    let nothing = |i: Island| matches!(i, Island::Music | Island::Discord | Island::Steam) && st.cfg.bar.edge.turn(bar::size(st, sh, ctx, i)).0 == 0.0;
     smooth_core::layout::missing_islands(st.islands_on(ctx.monitor).filter(|i| !nothing(*i)), |i| there.iter().any(|t| t.0 == i), empty_tray, idle_pill)
 }
 /// Where along the bar a pill of that length goes when it comes out without the others: into the middle, or to its end.
@@ -283,7 +283,17 @@ mod tests {
     use smooth_platform::stats::{Disk, Stats};
     fn screen(w: f32, h: f32) -> (Ctx, State) {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
-        (Ctx { apps: 0, monitor: 0, w, h }, State::new(Default::default(), look))
+        use Island::*;
+        // In one row they are the most in each other's way.
+        let bar = smooth_core::config::Bar {
+            order: vec![Disk, Memory, Cpu, Clipboard, Timer, Status, Pill, Music, Apps],
+            left: vec![],
+            right: vec![],
+            distance: MARGIN,
+            tray_arrow: false,
+            ..Default::default()
+        };
+        (Ctx { apps: 0, monitor: 0, w, h }, State::new(smooth_core::config::Config { bar, ..Default::default() }, look))
     }
     fn shared() -> Shared {
         Gfx::fonts().unwrap()

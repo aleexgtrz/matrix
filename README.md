@@ -26,7 +26,7 @@ Your picture, microphone and headphones, one click away. The dots light up when 
 
 ## Steam
 
-Your games and the hours you have played, one click away. Nothing to connect: switch it on in *Settings*.
+Your games and the hours you have played, one click away. Nothing to connect.
 
 ![Games with their covers and hours](docs/images/steam.png)
 
