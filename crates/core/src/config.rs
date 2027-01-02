@@ -239,8 +239,9 @@ pub enum Island {
     Clipboard,
     /// The microphone and the headphones of Discord, while it runs.
     Discord,
-    /// The games of Steam.
-    Steam,
+    /// The games, and the one that runs.
+    #[serde(alias = "steam")]
+    Games,
 }
 
 impl Island {
@@ -253,7 +254,7 @@ impl Island {
         Island::Timer,
         Island::Clipboard,
         Island::Discord,
-        Island::Steam,
+        Island::Games,
         Island::Memory,
         Island::Cpu,
         Island::Gpu,
@@ -1175,7 +1176,7 @@ impl Default for Bar {
         Self {
             edge: Edge::Bottom,
             order: vec![Pill, Apps],
-            left: vec![Music, Steam, Discord],
+            left: vec![Music, Games, Discord],
             right: vec![Timer, Clipboard, Tray, Status, ShowDesktop],
             locked: true,
             all_screens: false,
@@ -1859,7 +1860,7 @@ mod tests {
         b.put(Status, Some(Zone::Right));
         assert_eq!(b.layout(), None);
         b.reset_layout();
-        assert_eq!((&b.left[..], &b.order[..], &b.right[..]), (&[Music, Steam, Discord][..], &[Pill, Apps][..], &[Timer, Clipboard, Tray, Status, ShowDesktop][..]));
+        assert_eq!((&b.left[..], &b.order[..], &b.right[..]), (&[Music, Games, Discord][..], &[Pill, Apps][..], &[Timer, Clipboard, Tray, Status, ShowDesktop][..]));
     }
     #[test]
     fn arranging_a_layout_keeps_hidden_islands_hidden() {

@@ -1,5 +1,5 @@
 //! The games of somebody, from the files that Steam keeps on this computer.
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// The text files of Steam: a name in quotes, and then a text or more of the same in braces.
 #[derive(Clone, Debug, PartialEq)]
@@ -91,6 +91,8 @@ pub struct Game {
     /// Unix seconds, 0 for never.
     pub last: i64,
     pub minutes: i64,
+    /// The name of its folder.
+    pub dir: String,
     /// A picture of it on the disk.
     pub cover: Option<String>,
 }
@@ -105,7 +107,7 @@ pub fn installed(text: &str) -> Option<Game> {
     let id = app.text(&["appid"])?.parse().ok().filter(|id| *id != SHARED && *id != 0)?;
     // The bit for being all there; without it Steam is still downloading.
     let whole = app.number("StateFlags") & 4 != 0;
-    Some(Game { id, name: app.text(&["name"])?.trim().into(), installed: whole, last: app.number("LastPlayed"), ..Default::default() })
+    Some(Game { id, name: app.text(&["name"])?.trim().into(), dir: app.text(&["installdir"]).unwrap_or_default().into(), installed: whole, last: app.number("LastPlayed"), ..Default::default() })
 }
 /// When and for how long everything was played, from the `localconfig.vdf` of an account.
 pub fn played(text: &str) -> HashMap<u32, (i64, i64)> {
@@ -134,9 +136,82 @@ pub fn library(here: Vec<Game>, played: &HashMap<u32, (i64, i64)>, name: impl Fn
     all
 }
 
+/// The names of apps, from what Steam keeps of its shop: a list of words, and trees whose branches are called by their
+/// number in it. Newer versions have many small files of it instead of a large one, with another head, so it is not relied on.
+pub fn names(file: &[u8], wanted: &HashSet<u32>) -> Vec<(u32, String)> {
+    const FIRST: &[u8] = b"appinfo\0appid\0";
+    let Some(at) = file.windows(FIRST.len()).rposition(|w| w == FIRST) else { return vec![] };
+    let words = || file[at..].split(|b| *b == 0);
+    let number = |word: &str| words().position(|w| w == word.as_bytes()).map(|n| (n as u32).to_le_bytes());
+    let (Some(id), Some(common), Some(name)) = (number("appid"), number("common"), number("name")) else { return vec![] };
+    let start = [&[2][..], &id].concat();
+    let mut out = vec![];
+    for (n, w) in file.windows(9).enumerate() {
+        if w.starts_with(&start) {
+            let id = u32::from_le_bytes([w[5], w[6], w[7], w[8]]);
+            if wanted.contains(&id) {
+                out.extend(name_in(&file[n + 9..], common, name).map(|t| (id, t)));
+            }
+        }
+    }
+    out
+}
+/// The text `name` in the branch `common`, from the inside of a tree.
+fn name_in(mut b: &[u8], common: [u8; 4], name: [u8; 4]) -> Option<String> {
+    let (mut deep, mut inside) = (0, false);
+    loop {
+        let (kind, rest) = b.split_first()?;
+        b = rest;
+        if *kind == 8 {
+            if deep == 0 || inside && deep == 1 {
+                return None;
+            }
+            deep -= 1;
+            continue;
+        }
+        let (key, rest) = b.split_first_chunk::<4>()?;
+        b = rest;
+        let long = match kind {
+            0 => {
+                inside |= deep == 0 && *key == common;
+                deep += 1;
+                0
+            }
+            1 => {
+                let end = b.iter().position(|c| *c == 0)?;
+                if inside && deep == 1 && *key == name {
+                    return Some(String::from_utf8_lossy(&b[..end]).trim().to_string()).filter(|t| !t.is_empty());
+                }
+                end + 1
+            }
+            2 | 3 | 4 | 6 => 4,
+            7 | 10 => 8,
+            _ => return None,
+        };
+        b = b.get(long..)?;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_from_the_shop() {
+        let n = |n: u32| n.to_le_bytes();
+        let app = |id: u32, name: &[u8]| {
+            let about = [&[0][..], &n(4), &[1], &n(3), b"not this\0", &[8]].concat();
+            [&[0][..], &n(0), &[2], &n(1), &n(id), &about, &[0], &n(2), &about, &[1], &n(3), name, &[0, 8, 8, 8]].concat()
+        };
+        let words = b"appinfo\0appid\0common\0name\0extended\0";
+        let (a, b) = (app(10, b"Comet"), app(20, "Łódź".as_bytes()));
+        let wanted = HashSet::from([10, 20, 30]);
+        let all = vec![(10, "Comet".to_string()), (20, "Łódź".to_string())];
+        assert_eq!(names(&[b"head", &words[..], &a, &b].concat(), &wanted), all, "words in front");
+        assert_eq!(names(&[b"head", &a[..], &b, words].concat(), &wanted), all, "words at the end");
+        assert!(names(&[&words[..], &a[..a.len() - 9]].concat(), &wanted).is_empty());
+        assert!(names(b"", &wanted).is_empty());
+    }
 
     const CONFIG: &str = r#""UserLocalConfigStore" { "Software" { "Valve" { "steam" { "Apps" {
         "10" { "LastPlayed" "500" "Playtime" "90" }

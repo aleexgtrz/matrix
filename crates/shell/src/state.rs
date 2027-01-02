@@ -240,6 +240,8 @@ pub enum Field {
     Find,
     /// The search in Spotify.
     Songs,
+    /// The search in the games.
+    Games,
     SpotifyId,
     DiscordId,
 }
@@ -357,6 +359,8 @@ pub enum Act {
     Spotify(os::spotify::Cmd),
     /// Show one of the three parts of Spotify, or put it away again.
     Shelf(Shelf),
+    /// Show only the games of that launcher, or all.
+    Shop(Option<smooth_core::games::Store>),
     /// Look into a list or an album, or leave it.
     Inside(Option<os::spotify::Item>),
     /// So many seconds on, or back, in what is playing.
@@ -801,8 +805,12 @@ pub struct State {
     pub screen: ScreenTime,
     pub habits: Habits,
     pub github: Vec<(Date, u8, u32)>,
-    /// The games, once somebody looked; `Some(None)` without Steam.
-    pub steam: Option<Option<os::steam::Library>>,
+    /// The games, once somebody looked.
+    pub games: Option<os::games::Library>,
+    /// The launcher whose games are shown; `None`: all.
+    pub shop: Option<smooth_core::games::Store>,
+    /// The game that runs, by its key, and since when.
+    pub playing: Option<(String, i64)>,
     pub update: Update,
     /// A small picture of the desktop of each screen.
     pub desktops: std::collections::HashMap<isize, Rc<Bitmap>>,
@@ -1012,7 +1020,9 @@ impl State {
             screen: Default::default(),
             habits: Default::default(),
             github: vec![],
-            steam: None,
+            games: None,
+            shop: None,
+            playing: None,
             update: Update::default(),
             desktops: Default::default(),
             desks: Default::default(),
@@ -1234,11 +1244,7 @@ impl State {
         let kept = |id: &u64| self.stash.get(*id).is_some_and(|i| i.pinned);
         self.clips.iter().position(|id| !kept(id)).filter(|_| self.query(Field::Clips).trim().is_empty()).unwrap_or(0)
     }
-    /// The game of Steam that runs, and since when.
-    pub fn playing(&self) -> Option<(u32, i64)> {
-        self.steam.as_ref()?.as_ref()?.running
-    }
-    /// For how long it runs, in words.
+    /// For how long something runs, in words.
     pub fn played(&self, since: i64) -> String {
         smooth_core::i18n::span((self.now - since).max(60))
     }

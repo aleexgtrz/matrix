@@ -365,6 +365,10 @@ impl App {
                     let _ = to.send(c);
                 }
             }
+            Act::Shop(s) => {
+                self.st.shop = s;
+                self.dirty |= topic::VIEW;
+            }
             Act::Shelf(s) => {
                 let m = &mut self.st.music;
                 let shut = m.shelf == Some(s) && m.inside.is_none();
@@ -1025,6 +1029,11 @@ impl App {
         match f {
             Field::Search | Field::Filter | Field::Clips | Field::Find => {}
             Field::Songs => self.later(Tick::Songs, 0),
+            Field::Games => {
+                if let Some(act) = crate::views::games::best(&self.st) {
+                    self.act(act, self.keyboard());
+                }
+            }
             Field::FolderName => self.set_field(None),
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();

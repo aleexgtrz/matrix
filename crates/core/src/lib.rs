@@ -16,6 +16,7 @@ pub mod edit;
 pub mod feeds;
 pub mod finger;
 pub mod flow;
+pub mod games;
 pub mod glue;
 pub mod goo;
 pub mod gpu;

@@ -243,15 +243,22 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             spotify(st, name.strip_prefix("spotify").unwrap_or_default());
             What::Widget(Island::Music)
         }
-        "steam" | "steam-bar" | "steam-idle" | "steam-none" => {
-            steam(st);
-            if name == "steam-none" {
-                st.steam = Some(None);
+        "games" | "games-bar" | "games-idle" | "games-riot" | "games-steam" | "games-search" | "games-none" => {
+            games(st);
+            match name {
+                "games-none" => st.games = Some(Default::default()),
+                "games-search" => {
+                    st.drafts.insert(Field::Games, TextBox::new("er"));
+                    st.field = Some(Field::Games);
+                }
+                "games-riot" => st.shop = Some(smooth_core::games::Store::Riot),
+                "games-steam" => st.shop = Some(smooth_core::games::Store::Steam),
+                _ => {}
             }
-            if let (Some(Some(l)), "steam-idle") = (&mut st.steam, name) {
-                l.running = None;
+            if !matches!(name, "games" | "games-bar") {
+                st.playing = None;
             }
-            return Some(if name == "steam-bar" { vec![] } else { vec![What::Widget(Island::Steam)] });
+            return Some(if name == "games-bar" { vec![] } else { vec![What::Widget(Island::Games)] });
         }
         "timer" | "timer-bar" => {
             st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true });
@@ -892,28 +899,32 @@ fn sleeve(n: usize) -> Pixels {
 }
 
 /// The games of somebody, made up.
-fn steam(st: &mut State) {
-    use smooth_core::steam::Game;
-    st.apps.push(os::apps::App { id: "Steam".into(), name: "Steam".into(), ..Default::default() });
+fn games(st: &mut State) {
+    use smooth_core::games::{Game, Start, Store};
     for i in [Island::Github, Island::Disk] {
         st.cfg.bar.put(i, None);
     }
-    st.cfg.bar.put(Island::Steam, Some(smooth_core::config::Zone::Right));
+    st.cfg.bar.put(Island::Games, Some(smooth_core::config::Zone::Right));
     let names = ["Lanterns", "Salt and Iron", "Low Orbit", "Night Ferry", "Paper Kingdom", "Undertow", "The Long Field", "Comet", "Harbour", "Glasshouse", "Nine Doors", "Ember"];
-    let game = |(n, name): (usize, &str)| Game {
-        id: n as u32 + 1,
-        name: name.into(),
-        installed: n < 9,
-        last: 1,
-        minutes: [5113, 1997, 1318, 296, 0, 2999, 41, 135, 1457, 3190, 67, 1041][n],
-        cover: (n != 3 && n != 9).then(|| n.to_string()),
+    let stores = [Store::Steam, Store::Riot, Store::Epic, Store::Steam, Store::Riot];
+    let game = |(n, name): (usize, &str)| {
+        let store = stores.get(n).copied().unwrap_or(Store::Steam);
+        let steam = store == Store::Steam;
+        Game {
+            installed: n < 5,
+            minutes: if steam { [5113, 0, 0, 1997, 0, 2999, 41, 135, 1457, 3190, 67, 1041][n] } else { 0 },
+            cover: steam.then(|| n.to_string()),
+            ..Game::new(store, name, "", &format!("game {n}"), Start::App(String::new()))
+        }
     };
     let games: Vec<Game> = names.into_iter().enumerate().map(game).collect();
-    for (n, _) in games.iter().enumerate() {
+    for (n, g) in games.iter().enumerate() {
         let art = sleeve(n + 2);
-        st.icons.borrow_mut().insert(format!("{}{n}", crate::icons::CASE), Some(Bitmap::new(art.w, art.h, art.bgra)));
+        let key = if g.cover.is_some() { format!("{}{n}", crate::icons::CASE) } else { g.icon.clone() };
+        st.icons.borrow_mut().insert(key, Some(Bitmap::new(art.w, art.h, art.bgra)));
     }
-    st.steam = Some(Some(os::steam::Library { games, running: Some((1, st.now - 72 * 60)) }));
+    st.playing = Some((games[0].key.clone(), st.now - 72 * 60));
+    st.games = Some(os::games::Library { games, running: None });
 }
 
 /// The lists of somebody, made up.

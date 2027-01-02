@@ -539,7 +539,7 @@ impl App {
         };
         os::steam::watch({
             let link = link.clone();
-            move || jobs::steam(&link)
+            move || link.send(Msg::Steam)
         });
         let start_now = st.now;
         let mut a = App {
@@ -2020,6 +2020,7 @@ impl App {
                     self.dirty |= topic::ICONS;
                 }
                 st.apps = v;
+                jobs::games(&self.link, &st.apps);
                 self.mend_pins();
                 self.windows();
                 self.schedule_icon_retry();
@@ -2125,17 +2126,13 @@ impl App {
                     self.dirty |= topic::GITHUB;
                 }
             }
-            Msg::Steam(mut l) => {
-                // A launcher may have left by now, and it was there first.
-                if let (Some(new), Some(old)) = (l.as_mut().and_then(|l| l.running.as_mut()), st.playing()) {
-                    if new.0 == old.0 {
-                        new.1 = new.1.min(old.1);
-                    }
-                }
-                if st.steam.as_ref() != Some(&l) {
-                    st.steam = Some(l);
+            Msg::Steam => jobs::games(&self.link, &st.apps),
+            Msg::Games(l) => {
+                if st.games.as_ref() != Some(&l) {
+                    st.games = Some(l);
                     self.dirty |= topic::VIEW;
                 }
+                self.look_for_a_game();
             }
             Msg::Release(a) => self.newest(a),
             Msg::Fetched(v) => {
@@ -2626,6 +2623,25 @@ impl App {
     }
 
     /// Read the list of windows and match them with apps.
+    /// Which game runs: Steam says so itself, and of the others one sees the window.
+    fn look_for_a_game(&mut self) {
+        let Some(l) = &self.st.games else { return };
+        let window = || self.st.wins.iter().find_map(|w| smooth_core::games::played_by(&l.games, &w.exe).filter(|g| g.store != smooth_core::games::Store::Steam).map(|g| (g.key.clone(), w.pid)));
+        let now = l.running.clone().or_else(|| {
+            let (key, pid) = window()?;
+            let since = util::started(pid).and_then(|t| t.elapsed().ok()).map_or(0, |d| d.as_secs() as i64);
+            Some((key, util::local_now() - since))
+        });
+        // What began it may have left by now, and it was there first.
+        let now = now.map(|(key, since)| match &self.st.playing {
+            Some((k, was)) if *k == key => (key, since.min(*was)),
+            _ => (key, since),
+        });
+        if now != self.st.playing {
+            self.st.playing = now;
+            self.dirty |= topic::VIEW;
+        }
+    }
     pub fn windows(&mut self) {
         let (on_bar, in_switcher) = wins::all_desktops();
         let all = self.lister.list(on_bar || in_switcher);
@@ -2723,6 +2739,7 @@ impl App {
         if retried {
             self.schedule_icon_retry();
         }
+        self.look_for_a_game();
         self.recent.retain(|h| wins::exists(*h));
         for h in self.switch_all.clone() {
             if !self.st.wins.iter().any(|w| w.hwnd == h) {
@@ -3138,7 +3155,12 @@ impl App {
                 self.st.screen_day = 0;
                 self.screen_time();
             }
-            What::Widget(Island::Steam) => jobs::steam(&self.link),
+            What::Widget(Island::Games) => {
+                self.st.shop = None;
+                self.st.drafts.insert(Field::Games, TextBox::default());
+                self.set_field(Some(Field::Games));
+                jobs::games(&self.link, &self.st.apps);
+            }
             What::Widget(i) if i.meter() => {
                 self.st.top.clear();
                 // How hard each program works needs two looks, as the processor's load does.

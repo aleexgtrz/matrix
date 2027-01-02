@@ -15,6 +15,7 @@ pub mod discord;
 pub mod downloads;
 pub mod drives;
 pub mod files;
+pub mod games;
 pub mod glue;
 mod gpu;
 mod headset;

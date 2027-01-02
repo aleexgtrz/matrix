@@ -192,7 +192,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         };
         s.tip = match i {
             Island::ShowDesktop | Island::Clipboard | Island::Search => Some(s.label.clone()),
-            Island::Steam => Some([s.label.as_str(), &s.detail].join(" · ").trim_end_matches(" · ").into()),
+            Island::Games => Some([s.label.as_str(), &s.detail].join(" · ").trim_end_matches(" · ").into()),
             Island::Timer if st.timer.is_none() || upright => Some([s.label.as_str(), &s.detail].join(" · ").trim_end_matches(" · ").into()),
             Island::Music if upright => Some(s.label.clone()),
             // What was left out, and which number it is.
@@ -252,9 +252,9 @@ pub fn offered(st: &State) -> Option<u64> {
 fn detail(st: &State, i: Island, monitor: isize) -> String {
     let s = &st.stats;
     match i {
-        Island::Steam => st.playing().map_or(String::new(), |(id, since)| {
-            let name = super::steam::game(st, id).map_or("", |g| &g.name);
-            [name, &st.played(since)].join(" · ").trim_start_matches(" · ").into()
+        Island::Games => st.playing.as_ref().map_or(String::new(), |(key, since)| {
+            let name = super::games::game(st, key).map_or("", |g| &g.name);
+            [name, &st.played(*since)].join(" · ").trim_start_matches(" · ").into()
         }),
         Island::Memory if s.mem_total > 0 => percent(part(s.mem_used, s.mem_total)) + comma() + &bytes(s.mem_used),
         Island::Cpu => percent(s.cpu),
@@ -309,7 +309,7 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
         Island::Gpu => w("Graphics card"),
         Island::Disk => w("Disks"),
         Island::Network => w("Network"),
-        Island::Steam => w("Steam"),
+        Island::Games => w("Games"),
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
@@ -685,13 +685,13 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Music => return if f.down { playing_briefly(f, st) } else { music(f, st, ctx) },
         Island::Discord => return discord(f, st),
         Island::Timer if st.timer.is_some() => return if f.down { brief(f, st, Pill::Timer) } else { timer(f, st) },
-        // It is there from the beginning, also for those who have no Steam.
-        Island::Steam if !st.apps.iter().any(|a| a.name == "Steam") => return,
-        Island::Steam if st.playing().is_some() => return game(f, st),
-        Island::Timer | Island::Clipboard | Island::Steam => {
+        // It is there from the beginning, also for those who have no games.
+        Island::Games if st.games.as_ref().is_none_or(|l| l.games.is_empty()) => return,
+        Island::Games if st.playing.is_some() => return game(f, st),
+        Island::Timer | Island::Clipboard | Island::Games => {
             let glyph = match i {
                 Island::Timer => g::TIMER,
-                Island::Steam => g::GAMEPAD,
+                Island::Games => g::GAMEPAD,
                 _ => g::PASTE,
             };
             return f.add(H, |ui, r| ui.p.icon(glyph, r, 15.0, c.text));
@@ -1303,14 +1303,19 @@ fn playing_briefly(f: &mut Flow, st: &State) {
 
 /// The game that runs, by its picture, and for how long.
 fn game(f: &mut Flow, st: &State) {
-    let Some((id, since)) = st.playing() else { return };
+    let Some((game, since)) = st.playing.as_ref().and_then(|(key, since)| Some((super::games::game(st, key)?, *since))) else { return };
     let c = f.c;
     let tall = f.h - 12.0;
-    let wide = (tall / 1.5).round();
+    let wide = if game.cover.is_some() { (tall / 1.5).round() } else { tall };
     f.gap(if f.down { 6.0 } else { 9.0 });
-    f.add(if f.down { tall } else { wide }, |ui, r| match super::steam::cover(st, id) {
-        Some(b) => ui.p.image(&b, r.center(wide, tall), 4.0, 1.0),
-        None => ui.p.icon(g::GAMEPAD, r, 15.0, c.accent),
+    f.add(if f.down { tall } else { wide }, |ui, r| {
+        if game.cover.is_some() {
+            return super::games::picture(ui, game, r.center(wide, tall), 4.0, 1.0);
+        }
+        match st.icon(&game.icon) {
+            Some(b) => ui.p.image_fit(&b, r.center(tall - 4.0, tall - 4.0), 1.0),
+            None => ui.p.icon(g::GAMEPAD, r, 15.0, c.accent),
+        }
     });
     f.gap(if f.down { 4.0 } else { 8.0 });
     f.text(&st.played(since), 13.0, 400, c.text);
@@ -2040,7 +2045,7 @@ mod tests {
             for i in Island::ALL.iter().copied() {
                 let (w, h) = size(&st, &sh, ctx, i);
                 assert_eq!(w, if i == Island::Pill { PILL_H } else { H }, "{i:?}");
-                assert!(h > 0.0 || matches!(i, Island::Tray | Island::Discord | Island::Steam), "{i:?}");
+                assert!(h > 0.0 || matches!(i, Island::Tray | Island::Discord | Island::Games), "{i:?}");
             }
             assert_eq!(size(&st, &sh, ctx, Island::Pill).1, pill_slot(&st, &sh));
             // Pointed at it says all, and is as wide as on a bar that lies.

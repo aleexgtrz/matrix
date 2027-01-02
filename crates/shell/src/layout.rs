@@ -55,7 +55,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     // Nor is there an island for music when nothing plays, unless its player is open, or one for Discord while it is closed.
     items.retain(|i| match i.kind {
         Island::Music => i.w > 0.0 || grown.is_some_and(|g| g.0 == Island::Music),
-        Island::Tray | Island::Discord | Island::Steam => i.w > 0.0,
+        Island::Tray | Island::Discord | Island::Games => i.w > 0.0,
         _ => true,
     });
     // A panel that grows out of the pill brings it back while it is open.
@@ -171,7 +171,7 @@ pub fn no_room(st: &State, sh: &Shared, mut ctx: Ctx) -> Vec<Island> {
     let empty_tray = st.cfg.bar.edge.turn(bar::size(st, sh, ctx, Island::Tray)).0 == 0.0;
     let idle_pill = st.pill_away(ctx.monitor);
     // Without music there is nothing to make room for, and the same goes for Discord and Steam.
-    let nothing = |i: Island| matches!(i, Island::Music | Island::Discord | Island::Steam) && st.cfg.bar.edge.turn(bar::size(st, sh, ctx, i)).0 == 0.0;
+    let nothing = |i: Island| matches!(i, Island::Music | Island::Discord | Island::Games) && st.cfg.bar.edge.turn(bar::size(st, sh, ctx, i)).0 == 0.0;
     smooth_core::layout::missing_islands(st.islands_on(ctx.monitor).filter(|i| !nothing(*i)), |i| there.iter().any(|t| t.0 == i), empty_tray, idle_pill)
 }
 /// Where along the bar a pill of that length goes when it comes out without the others: into the middle, or to its end.

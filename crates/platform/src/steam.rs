@@ -1,7 +1,10 @@
 //! Where Steam is and what it has written down. Nothing of it is changed, and nobody is asked over the network.
 use crate::util::{self, read, reg_text, reg_u32};
-use smooth_core::steam::{self, Game};
+use smooth_core::games::{self, Start, Store};
+use smooth_core::steam;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use windows::core::HSTRING;
 use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
 use windows::Win32::System::Registry::{RegCloseKey, RegNotifyChangeKeyValue, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_NOTIFY, REG_NOTIFY_CHANGE_LAST_SET};
@@ -9,24 +12,18 @@ use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject, INFIN
 
 const KEY: &str = r"Software\Valve\Steam";
 
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Library {
-    pub games: Vec<Game>,
-    /// The one that runs, and since when, in local seconds.
-    pub running: Option<(u32, i64)>,
-}
-
 /// The game that runs. Without Steam nobody takes it back, so that alone does not say much.
 fn running(key: &str) -> Option<u32> {
     let id = reg_u32(HKEY_CURRENT_USER, key, "RunningAppID").filter(|id| *id != 0)?;
     reg_u32(HKEY_CURRENT_USER, &format!(r"{key}\ActiveProcess"), "pid").and_then(util::started).map(|_| id)
 }
 /// Since when something runs out of the folder of a game. Right after the click there is nothing yet, so then it is now.
-fn since(id: u32) -> i64 {
+fn since(dir: &str) -> i64 {
     let now = util::local_now();
-    let link = format!("steam://rungameid/{id}");
-    let Some(dir) = crate::apps::steam().into_iter().find(|a| a.id == link).map(|a| a.place.to_lowercase() + "\\").filter(|d| d.len() > 1) else { return now };
-    let its = util::processes().into_iter().filter(|p| util::process_path(*p).is_some_and(|p| p.to_lowercase().starts_with(&dir)));
+    if dir.is_empty() {
+        return now;
+    }
+    let its = util::processes().into_iter().filter(|p| util::process_path(*p).is_some_and(|p| p.to_lowercase().starts_with(dir)));
     let first = its.filter_map(util::started).min().and_then(|t| t.elapsed().ok());
     now - first.map_or(0, |d| d.as_secs() as i64)
 }
@@ -81,15 +78,62 @@ fn cover(home: &Path, id: u32) -> Option<String> {
     ["library_600x900.jpg", "library_capsule.jpg"].iter().find_map(|n| places.iter().map(|p| p.join(n)).find(|p| p.is_file())).map(|p| p.to_string_lossy().into_owned())
 }
 
-/// Slow. `None`: there is no Steam here.
-pub fn library() -> Option<Library> {
-    let home = home()?;
-    let manifests = crate::apps::steam_libs().into_iter().flat_map(|l| std::fs::read_dir(l.join("steamapps")).into_iter().flatten().flatten()).map(|e| e.path());
-    let here = manifests.filter(|p| p.extension().is_some_and(|e| e == "acf")).filter_map(|p| steam::installed(&read(p)?)).collect();
+/// The names of games that are not installed. They hardly change, so each is looked for once.
+fn names(home: &Path, wanted: HashSet<u32>) -> HashMap<u32, String> {
+    type Known = (HashSet<u32>, HashMap<u32, String>);
+    static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
+    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    let (asked, found) = known.get_or_insert_default();
+    let new: HashSet<u32> = wanted.difference(asked).copied().collect();
+    if !new.is_empty() {
+        let dir = home.join("appcache");
+        let parts = std::fs::read_dir(dir.join("appinfo")).into_iter().flatten().flatten().map(|f| f.path());
+        for f in std::iter::once(dir.join("appinfo.vdf")).chain(parts).filter(|p| p.extension().is_some_and(|e| e == "vdf")) {
+            found.extend(std::fs::read(f).map(|b| steam::names(&b, &new)).unwrap_or_default());
+        }
+        asked.extend(new);
+    }
+    found.clone()
+}
+
+/// What there is, and which of it runs since when. Slow.
+pub fn library() -> (Vec<games::Game>, Option<(String, i64)>) {
+    let Some(home) = home() else { return Default::default() };
+    let mut here = vec![];
+    for lib in crate::apps::steam_libs() {
+        let files = std::fs::read_dir(lib.join("steamapps")).into_iter().flatten().flatten().map(|e| e.path());
+        for mut g in files.filter(|p| p.extension().is_some_and(|e| e == "acf")).filter_map(|p| steam::installed(&read(p)?)) {
+            if !g.dir.is_empty() {
+                g.dir = lib.join(r"steamapps\common").join(&g.dir).to_string_lossy().into_owned();
+            }
+            here.push(g);
+        }
+    }
     let played = account(&home).and_then(read).map(|t| steam::played(&t)).unwrap_or_default();
     let name = |id: u32| reg_text(HKEY_CURRENT_USER, &format!(r"{KEY}\Apps\{id}"), "Name").filter(|n| !n.is_empty());
-    let games = steam::library(here, &played, name, |id| cover(&home, id));
-    Some(Library { games, running: running(KEY).map(|id| (id, since(id))) })
+    let shop = {
+        let here: std::collections::HashSet<u32> = here.iter().map(|g: &steam::Game| g.id).collect();
+        names(&home, played.keys().copied().filter(|id| !here.contains(id)).collect())
+    };
+    let name = |id: u32| name(id).or_else(|| shop.get(&id).cloned());
+    let (mut all, mut runs) = (vec![], None);
+    let now = running(KEY);
+    for g in steam::library(here, &played, name, |id| cover(&home, id)) {
+        let link = format!("steam://rungameid/{}", g.id);
+        let game = games::Game {
+            key: link.clone(),
+            installed: g.installed,
+            last: g.last,
+            minutes: g.minutes,
+            cover: g.cover,
+            ..games::Game::new(Store::Steam, &g.name, &g.dir, &link, Start::Link(link.clone()))
+        };
+        if now == Some(g.id) {
+            runs = Some((link, since(&game.dir)));
+        }
+        all.push(game);
+    }
+    (all, runs)
 }
 
 #[cfg(test)]
@@ -115,15 +159,5 @@ mod tests {
         let ended = next();
         util::reg_delete_tree(HKEY_CURRENT_USER, AT);
         assert_eq!((stale, begun, ended), (None, Some(Some(8)), Some(None)));
-    }
-    #[test]
-    #[ignore = "looks at the Steam of this computer"]
-    fn finds_the_games() {
-        let t = std::time::Instant::now();
-        let l = super::library().unwrap();
-        println!("{} games in {:?}, {:?} runs", l.games.len(), t.elapsed(), l.running);
-        for g in l.games.iter().take(8) {
-            println!("{} {:?} {} {} min {}", g.id, g.name, g.installed, g.minutes, g.cover.is_some());
-        }
     }
 }

@@ -1,6 +1,7 @@
 //! What each piece of glass shows. Views only read the state; clicking returns an `Act`.
 pub mod bar;
 pub mod clips;
+pub mod games;
 pub mod home;
 pub mod menu;
 pub mod music;
@@ -8,7 +9,6 @@ pub mod note;
 pub mod quick;
 pub mod settings;
 pub mod start;
-pub mod steam;
 pub mod switcher;
 pub mod update;
 pub mod walls;
@@ -103,8 +103,8 @@ pub fn topics(w: &What) -> u32 {
         What::Widget(I::Timer) => TIMER | EDIT | VIEW,
         What::Island(I::Tray) | What::Widget(I::Tray) => TRAY | ICONS,
         What::Island(I::ShowDesktop | I::Clipboard) => 0,
-        What::Island(I::Steam) => CLOCK | ICONS | VIEW,
-        What::Widget(I::Steam) => CLOCK | ICONS | VIEW,
+        What::Island(I::Games) => CLOCK | ICONS | VIEW,
+        What::Widget(I::Games) => CLOCK | ICONS | VIEW | EDIT,
         What::Island(I::Discord) => DISCORD,
         What::Island(I::Search) => EDIT | VIEW,
         What::Island(I::Desktops) => APPS,
@@ -195,9 +195,11 @@ pub fn key(st: &State, w: &What, monitor: isize) -> Key {
             } + if st.pill_lies(monitor) { " lies" } else { "" },
         ),
         What::Island(I::Music) => (format!("m{}", st.track.as_ref().map_or("", |t| t.title.as_str())), if bar::singing(st) { "words".into() } else { String::new() }),
+        What::Island(I::Games) => (format!("games{}", st.playing.is_some()), String::new()),
         What::Island(I::Timer) | What::Widget(I::Timer) => (format!("timer{}", st.timer.is_some()), String::new()),
         What::Island(i) => (format!("{i:?}"), String::new()),
         What::Note => (st.toast.as_ref().map_or(String::new(), |t| format!("note{}{}", t.note.id, t.note.title)), String::new()),
+        What::Widget(I::Games) => ("games".into(), format!("{:?}", st.shop)),
         What::Widget(I::Music) => ("music".into(), format!("{:?}{:?}{}", st.music.shelf, st.music.inside.as_ref().map(|i| (i.kind, &i.uri)), st.tab == Tab::Lyrics)),
         What::Home => ("home".into(), format!("{:?}", st.tab)),
         What::Player => ("player".into(), (st.tab == Tab::Lyrics).to_string()),
@@ -309,7 +311,7 @@ pub fn body(ui: &mut Ui, w: &What) {
         What::Update => update::body(ui),
         What::Menu(m) => menu::body(ui, m),
         What::Widget(smooth_core::config::Island::Music) => music::body(ui),
-        What::Widget(smooth_core::config::Island::Steam) => steam::body(ui),
+        What::Widget(smooth_core::config::Island::Games) => games::body(ui),
         What::Widget(_) | What::Weather | What::Windows(_) => widgets::body(ui, w),
         _ => {}
     }

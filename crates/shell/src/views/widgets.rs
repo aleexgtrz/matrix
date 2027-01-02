@@ -39,7 +39,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
         }
         What::Widget(i) => match i {
             Island::Music => super::music::size(st, ctx),
-            Island::Steam => super::steam::size(st, ctx),
+            Island::Games => super::games::size(st, ctx),
             Island::Timer => (320.0, PAD * 2.0 + 30.0 + st.timer.as_ref().map_or(38.0 * 3.0 + 20.0, |t| 150.0 + if t.focus { FOCUS_LINE } else { 0.0 } + 14.0 + 38.0)),
             Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
             Island::Gpu => (340.0, (PAD * 2.0 + 30.0 + 92.0 + CARD + st.stats.gpus.len().saturating_sub(1) as f32 * LINE + 34.0 + TOP as f32 * 38.0).min(max)),
@@ -99,7 +99,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
             }
             super::music::draw(ui);
         }
-        Island::Steam => super::steam::draw(ui),
+        Island::Games => super::games::draw(ui),
         Island::Timer => timer(ui, a),
         Island::Memory => {
             let s = &st.stats;

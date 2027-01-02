@@ -1291,6 +1291,7 @@ impl App {
             What::Start if self.st.start_folder.is_some() => None,
             What::Start | What::Find => Some(Field::Search),
             What::Clips => Some(Field::Clips),
+            What::Widget(Island::Games) => Some(Field::Games),
             What::Widget(Island::Music) if self.st.music.shelf == Some(Shelf::Search) && self.st.music.inside.is_none() => Some(Field::Songs),
             What::Settings(_) => Some(Field::Find),
             _ => None,
@@ -2464,7 +2465,7 @@ fn at_end(t: &TextBox) -> bool {
 
 /// Fields whose results update live as the user types, including during IME composition.
 fn live_field(f: Field) -> bool {
-    matches!(f, Field::Search | Field::Filter | Field::Clips | Field::Find | Field::Songs)
+    matches!(f, Field::Search | Field::Filter | Field::Clips | Field::Find | Field::Songs | Field::Games)
 }
 
 /// The result and the button that opens it have the same action, but different roles.

@@ -24,11 +24,11 @@ Your picture, microphone and headphones, one click away. The dots light up when 
 | ![Connected](docs/images/discord.png)<br>Connected | ![Talking](docs/images/discord-talking.png)<br>Talking |
 | ![Muted](docs/images/discord-muted.png)<br>Muted | ![Deafened](docs/images/discord-deafened.png)<br>Deafened |
 
-## Steam
+## Games
 
-Your games and the hours you have played, one click away. Nothing to connect.
+Your games from Steam, Epic, Riot and other launchers in one place, one click away. Nothing to connect.
 
-![Games with their covers and hours](docs/images/steam.png)
+![Games with their covers, and a tab for each launcher](docs/images/games.png)
 
 ## Live wallpapers
 

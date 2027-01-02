@@ -110,7 +110,9 @@ pub enum Msg {
     Here(u64, Option<(f64, f64)>),
     Events(u64, Vec<Event>),
     Github(u64, Vec<(Date, u8, u32)>),
-    Steam(Option<os::steam::Library>),
+    Games(os::games::Library),
+    /// A game of Steam has begun or ended.
+    Steam,
     Release(crate::update::Answer),
     /// How much of the new version is here, 0–1.
     Fetched(f32),
@@ -546,9 +548,11 @@ pub fn github(link: &Link, user: &str) {
         }
     });
 }
-pub fn steam(link: &Link) {
+pub fn games(link: &Link, apps: &[os::apps::App]) {
     let link = link.clone();
-    thread("steam", move || link.send(Msg::Steam(os::steam::library())));
+    // Only what comes from the Store has to be looked at.
+    let apps = apps.iter().filter(|a| a.id.contains('!')).cloned().collect();
+    thread("games", move || link.send(Msg::Games(os::games::library(apps))));
 }
 
 static LOOK: AtomicU64 = AtomicU64::new(0);

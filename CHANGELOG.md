@@ -3,6 +3,12 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Matrix: what they will notice, in plain words.
 
+## 0.9.3
+
+- Steam on the bar is now *Games*: it also finds what you have from Epic, Riot, Battle.net, EA, Ubisoft, GOG and Xbox, with a tab for each.
+- Search your games: open the panel and type.
+- Steam games that are not installed are back, below the others.
+
 ## 0.9.2
 
 - Matrix starts right when you sign in, instead of after every other program. It no longer shows under startup apps in Task Manager; switch it on or off in *Settings*.
