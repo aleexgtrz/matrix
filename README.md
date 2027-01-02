@@ -24,6 +24,12 @@ Your picture, microphone and headphones, one click away. The dots light up when 
 | ![Connected](docs/images/discord.png)<br>Connected | ![Talking](docs/images/discord-talking.png)<br>Talking |
 | ![Muted](docs/images/discord-muted.png)<br>Muted | ![Deafened](docs/images/discord-deafened.png)<br>Deafened |
 
+## Steam
+
+Your games and the hours you have played, one click away. Nothing to connect: switch it on in *Settings*.
+
+![Games with their covers and hours](docs/images/steam.png)
+
 ## Live wallpapers
 
 Seventeen of them. They pause when a window covers them.
@@ -57,4 +63,4 @@ cargo build --release --locked -p smooth-shell
 
 ## License
 
-[GPL-3.0](LICENSE), like Smooth. Not affiliated with Smooth, Spotify, Discord or Microsoft.
+[GPL-3.0](LICENSE), like Smooth. Not affiliated with Smooth, Spotify, Discord, Valve or Microsoft.

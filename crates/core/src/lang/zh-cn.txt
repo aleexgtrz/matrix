@@ -907,3 +907,5 @@ Use this wallpaper = 使用此壁纸
 Waves = 波浪
 Weather and calendars = 天气和日历
 Year = 年
+Steam is not installed = 未安装 Steam
+Not installed = 未安装

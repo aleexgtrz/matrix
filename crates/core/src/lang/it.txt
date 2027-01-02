@@ -908,3 +908,5 @@ Use this wallpaper = Usa questo sfondo
 Waves = Onde
 Weather and calendars = Meteo e calendari
 Year = Anno
+Steam is not installed = Steam non è installato
+Not installed = Non installato

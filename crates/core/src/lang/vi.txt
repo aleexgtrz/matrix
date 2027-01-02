@@ -911,3 +911,5 @@ Use this wallpaper = Dùng hình nền này
 Waves = Sóng
 Weather and calendars = Thời tiết và lịch
 Year = Năm
+Steam is not installed = Chưa cài đặt Steam
+Not installed = Chưa cài đặt

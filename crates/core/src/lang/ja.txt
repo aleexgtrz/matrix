@@ -907,3 +907,5 @@ Use this wallpaper = この壁紙を使う
 Waves = 波
 Weather and calendars = 天気とカレンダー
 Year = 1年
+Steam is not installed = Steam がインストールされていません
+Not installed = 未インストール

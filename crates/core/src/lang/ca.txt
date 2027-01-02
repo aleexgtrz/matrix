@@ -912,3 +912,5 @@ Use this wallpaper = Posa aquest fons
 Waves = Onades
 Weather and calendars = Temps i calendaris
 Year = Any
+Steam is not installed = Steam no està instal·lat
+Not installed = No instal·lat

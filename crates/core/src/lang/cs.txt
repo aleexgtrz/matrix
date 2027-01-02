@@ -908,3 +908,5 @@ Use this wallpaper = Použít tuto tapetu
 Waves = Vlny
 Weather and calendars = Počasí a kalendáře
 Year = Rok
+Steam is not installed = Steam není nainstalován
+Not installed = Nenainstalováno

@@ -191,7 +191,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
             _ => None,
         };
         s.tip = match i {
-            Island::ShowDesktop | Island::Clipboard | Island::Search => Some(s.label.clone()),
+            Island::ShowDesktop | Island::Clipboard | Island::Search | Island::Steam => Some(s.label.clone()),
             Island::Timer if st.timer.is_none() || upright => Some([s.label.as_str(), &s.detail].join(" · ").trim_end_matches(" · ").into()),
             Island::Music if upright => Some(s.label.clone()),
             // What was left out, and which number it is.
@@ -304,6 +304,7 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
         Island::Gpu => w("Graphics card"),
         Island::Disk => w("Disks"),
         Island::Network => w("Network"),
+        Island::Steam => w("Steam"),
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
@@ -679,8 +680,12 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Music => return if f.down { playing_briefly(f, st) } else { music(f, st, ctx) },
         Island::Discord => return discord(f, st),
         Island::Timer if st.timer.is_some() => return if f.down { brief(f, st, Pill::Timer) } else { timer(f, st) },
-        Island::Timer | Island::Clipboard => {
-            let glyph = if i == Island::Timer { g::TIMER } else { g::PASTE };
+        Island::Timer | Island::Clipboard | Island::Steam => {
+            let glyph = match i {
+                Island::Timer => g::TIMER,
+                Island::Steam => g::GAMEPAD,
+                _ => g::PASTE,
+            };
             return f.add(H, |ui, r| ui.p.icon(glyph, r, 15.0, c.text));
         }
         // The edge of the screen in dots: there for whoever looks for it.

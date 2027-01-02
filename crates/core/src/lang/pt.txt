@@ -913,3 +913,5 @@ Use this wallpaper = Usar este papel de parede
 Waves = Ondas
 Weather and calendars = Clima e calendários
 Year = Ano
+Steam is not installed = O Steam não está instalado
+Not installed = Não instalado

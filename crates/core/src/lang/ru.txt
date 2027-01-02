@@ -909,3 +909,5 @@ Use this wallpaper = Выбрать эти обои
 Waves = Волны
 Weather and calendars = Погода и календари
 Year = Год
+Steam is not installed = Steam не установлен
+Not installed = Не установлено

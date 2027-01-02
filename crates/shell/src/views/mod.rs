@@ -8,6 +8,7 @@ pub mod note;
 pub mod quick;
 pub mod settings;
 pub mod start;
+pub mod steam;
 pub mod switcher;
 pub mod update;
 pub mod walls;
@@ -101,7 +102,8 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Timer) => TIMER,
         What::Widget(I::Timer) => TIMER | EDIT | VIEW,
         What::Island(I::Tray) | What::Widget(I::Tray) => TRAY | ICONS,
-        What::Island(I::ShowDesktop | I::Clipboard) => 0,
+        What::Island(I::ShowDesktop | I::Clipboard | I::Steam) => 0,
+        What::Widget(I::Steam) => ICONS | VIEW,
         What::Island(I::Discord) => DISCORD,
         What::Island(I::Search) => EDIT | VIEW,
         What::Island(I::Desktops) => APPS,
@@ -306,6 +308,7 @@ pub fn body(ui: &mut Ui, w: &What) {
         What::Update => update::body(ui),
         What::Menu(m) => menu::body(ui, m),
         What::Widget(smooth_core::config::Island::Music) => music::body(ui),
+        What::Widget(smooth_core::config::Island::Steam) => steam::body(ui),
         What::Widget(_) | What::Weather | What::Windows(_) => widgets::body(ui, w),
         _ => {}
     }

@@ -240,6 +240,13 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             spotify(st, name.strip_prefix("spotify").unwrap_or_default());
             What::Widget(Island::Music)
         }
+        "steam" | "steam-bar" | "steam-none" => {
+            steam(st);
+            if name == "steam-none" {
+                st.steam = Some(None);
+            }
+            return Some(if name == "steam-bar" { vec![] } else { vec![What::Widget(Island::Steam)] });
+        }
         "timer" | "timer-bar" => {
             st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true });
             return Some(if name == "timer" { vec![What::Widget(Island::Timer)] } else { vec![] });
@@ -876,6 +883,30 @@ fn sleeve(n: usize) -> Pixels {
         })
         .collect();
     Pixels { w: SIDE, h: SIDE, bgra }
+}
+
+/// The games of somebody, made up.
+fn steam(st: &mut State) {
+    use smooth_core::steam::Game;
+    for i in [Island::Github, Island::Disk] {
+        st.cfg.bar.put(i, None);
+    }
+    st.cfg.bar.put(Island::Steam, Some(smooth_core::config::Zone::Right));
+    let names = ["Lanterns", "Salt and Iron", "Low Orbit", "Night Ferry", "Paper Kingdom", "Undertow", "The Long Field", "Comet", "Harbour", "Glasshouse", "Nine Doors", "Ember"];
+    let game = |(n, name): (usize, &str)| Game {
+        id: n as u32 + 1,
+        name: name.into(),
+        installed: n < 5,
+        last: 1,
+        minutes: [5113, 1997, 1318, 296, 0, 2999, 41, 135, 1457, 3190, 67, 1041][n],
+        cover: (n != 3 && n != 9).then(|| n.to_string()),
+    };
+    let games: Vec<Game> = names.into_iter().enumerate().map(game).collect();
+    for (n, _) in games.iter().enumerate() {
+        let art = sleeve(n + 2);
+        st.icons.borrow_mut().insert(format!("{}{n}", crate::icons::CASE), Some(Bitmap::new(art.w, art.h, art.bgra)));
+    }
+    st.steam = Some(Some(os::steam::Library { games, running: Some(1) }));
 }
 
 /// The lists of somebody, made up.

@@ -322,6 +322,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Timer => tr("Timer"),
         Island::Clipboard => tr("Clipboard"),
         Island::Discord => "Discord",
+        Island::Steam => "Steam",
         Island::Github => "GitHub",
         Island::ScreenTime => tr("Screen time"),
         Island::ShowDesktop => tr("Show desktop"),

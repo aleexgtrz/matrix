@@ -905,3 +905,5 @@ Use this wallpaper = Háttérkép használata
 Waves = Hullámok
 Weather and calendars = Időjárás és naptárak
 Year = Év
+Steam is not installed = A Steam nincs telepítve
+Not installed = Nincs telepítve

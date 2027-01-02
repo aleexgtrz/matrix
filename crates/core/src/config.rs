@@ -239,6 +239,8 @@ pub enum Island {
     Clipboard,
     /// The microphone and the headphones of Discord, while it runs.
     Discord,
+    /// The games of Steam.
+    Steam,
 }
 
 impl Island {
@@ -251,6 +253,7 @@ impl Island {
         Island::Timer,
         Island::Clipboard,
         Island::Discord,
+        Island::Steam,
         Island::Memory,
         Island::Cpu,
         Island::Gpu,

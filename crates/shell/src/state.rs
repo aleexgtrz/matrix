@@ -801,6 +801,8 @@ pub struct State {
     pub screen: ScreenTime,
     pub habits: Habits,
     pub github: Vec<(Date, u8, u32)>,
+    /// The games, once somebody looked; `Some(None)` without Steam.
+    pub steam: Option<Option<os::steam::Library>>,
     pub update: Update,
     /// A small picture of the desktop of each screen.
     pub desktops: std::collections::HashMap<isize, Rc<Bitmap>>,
@@ -1010,6 +1012,7 @@ impl State {
             screen: Default::default(),
             habits: Default::default(),
             github: vec![],
+            steam: None,
             update: Update::default(),
             desktops: Default::default(),
             desks: Default::default(),

@@ -2121,6 +2121,12 @@ impl App {
                     self.dirty |= topic::GITHUB;
                 }
             }
+            Msg::Steam(l) => {
+                if st.steam.as_ref() != Some(&l) {
+                    st.steam = Some(l);
+                    self.dirty |= topic::VIEW;
+                }
+            }
             Msg::Release(a) => self.newest(a),
             Msg::Fetched(v) => {
                 if st.update.busy() {
@@ -3122,6 +3128,7 @@ impl App {
                 self.st.screen_day = 0;
                 self.screen_time();
             }
+            What::Widget(Island::Steam) => jobs::steam(&self.link),
             What::Widget(i) if i.meter() => {
                 self.st.top.clear();
                 // How hard each program works needs two looks, as the processor's load does.

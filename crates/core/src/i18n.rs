@@ -562,6 +562,10 @@ pub fn span(secs: i64) -> String {
 pub fn exact(secs: i64) -> String {
     duration_units(crate::date::exact(secs))
 }
+/// Whole hours, however many: `85h`.
+pub fn hours(n: i64) -> String {
+    duration_units(format!("{n}h"))
+}
 fn duration_units(s: String) -> String {
     let units = &current().head().units;
     s.chars().map(|c| ["d", "h", "m", "s"].iter().position(|u| u.starts_with(c)).and_then(|i| units.get(i)).map_or(c.to_string(), |u| u.to_string())).collect()

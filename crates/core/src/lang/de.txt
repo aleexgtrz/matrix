@@ -908,3 +908,5 @@ Use this wallpaper = Dieses Bild verwenden
 Waves = Wellen
 Weather and calendars = Wetter und Kalender
 Year = Jahr
+Steam is not installed = Steam ist nicht installiert
+Not installed = Nicht installiert

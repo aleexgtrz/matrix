@@ -906,3 +906,5 @@ Use this wallpaper = 이 배경 사용
 Waves = 물결
 Weather and calendars = 날씨 및 캘린더
 Year = 한 해
+Steam is not installed = Steam이 설치되어 있지 않습니다
+Not installed = 설치되지 않음

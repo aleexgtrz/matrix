@@ -907,3 +907,5 @@ Use this wallpaper = Użyj tej tapety
 Waves = Fale
 Weather and calendars = Pogoda i kalendarze
 Year = Rok
+Steam is not installed = Steam nie jest zainstalowany
+Not installed = Niezainstalowane
