@@ -191,7 +191,8 @@ pub fn draw(ui: &mut Ui, i: Island) {
             _ => None,
         };
         s.tip = match i {
-            Island::ShowDesktop | Island::Clipboard | Island::Search | Island::Steam => Some(s.label.clone()),
+            Island::ShowDesktop | Island::Clipboard | Island::Search => Some(s.label.clone()),
+            Island::Steam => Some([s.label.as_str(), &s.detail].join(" · ").trim_end_matches(" · ").into()),
             Island::Timer if st.timer.is_none() || upright => Some([s.label.as_str(), &s.detail].join(" · ").trim_end_matches(" · ").into()),
             Island::Music if upright => Some(s.label.clone()),
             // What was left out, and which number it is.
@@ -251,6 +252,10 @@ pub fn offered(st: &State) -> Option<u64> {
 fn detail(st: &State, i: Island, monitor: isize) -> String {
     let s = &st.stats;
     match i {
+        Island::Steam => st.playing().map_or(String::new(), |(id, since)| {
+            let name = super::steam::game(st, id).map_or("", |g| &g.name);
+            [name, &st.played(since)].join(" · ").trim_start_matches(" · ").into()
+        }),
         Island::Memory if s.mem_total > 0 => percent(part(s.mem_used, s.mem_total)) + comma() + &bytes(s.mem_used),
         Island::Cpu => percent(s.cpu),
         Island::Gpu => match gpu(st) {
@@ -682,6 +687,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Timer if st.timer.is_some() => return if f.down { brief(f, st, Pill::Timer) } else { timer(f, st) },
         // It is there from the beginning, also for those who have no Steam.
         Island::Steam if !st.apps.iter().any(|a| a.name == "Steam") => return,
+        Island::Steam if st.playing().is_some() => return game(f, st),
         Island::Timer | Island::Clipboard | Island::Steam => {
             let glyph = match i {
                 Island::Timer => g::TIMER,
@@ -1293,6 +1299,22 @@ fn playing_briefly(f: &mut Flow, st: &State) {
     f.gap(6.0);
     f.add(18.0, |ui, r| ui.out.wave = Some((r.center(26.0, 16.0), music_color(st))));
     f.gap(9.0);
+}
+
+/// The game that runs, by its picture, and for how long.
+fn game(f: &mut Flow, st: &State) {
+    let Some((id, since)) = st.playing() else { return };
+    let c = f.c;
+    let tall = f.h - 12.0;
+    let wide = (tall / 1.5).round();
+    f.gap(if f.down { 6.0 } else { 9.0 });
+    f.add(if f.down { tall } else { wide }, |ui, r| match super::steam::cover(st, id) {
+        Some(b) => ui.p.image(&b, r.center(wide, tall), 4.0, 1.0),
+        None => ui.p.icon(g::GAMEPAD, r, 15.0, c.accent),
+    });
+    f.gap(if f.down { 4.0 } else { 8.0 });
+    f.text(&st.played(since), 13.0, 400, c.text);
+    f.gap(if f.down { 7.0 } else { 12.0 });
 }
 
 /// Who one is on Discord, and whether one is heard and hears. Nothing while it does not run.

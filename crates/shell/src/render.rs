@@ -243,10 +243,13 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             spotify(st, name.strip_prefix("spotify").unwrap_or_default());
             What::Widget(Island::Music)
         }
-        "steam" | "steam-bar" | "steam-none" => {
+        "steam" | "steam-bar" | "steam-idle" | "steam-none" => {
             steam(st);
             if name == "steam-none" {
                 st.steam = Some(None);
+            }
+            if let (Some(Some(l)), "steam-idle") = (&mut st.steam, name) {
+                l.running = None;
             }
             return Some(if name == "steam-bar" { vec![] } else { vec![What::Widget(Island::Steam)] });
         }
@@ -900,7 +903,7 @@ fn steam(st: &mut State) {
     let game = |(n, name): (usize, &str)| Game {
         id: n as u32 + 1,
         name: name.into(),
-        installed: n < 5,
+        installed: n < 9,
         last: 1,
         minutes: [5113, 1997, 1318, 296, 0, 2999, 41, 135, 1457, 3190, 67, 1041][n],
         cover: (n != 3 && n != 9).then(|| n.to_string()),
@@ -910,7 +913,7 @@ fn steam(st: &mut State) {
         let art = sleeve(n + 2);
         st.icons.borrow_mut().insert(format!("{}{n}", crate::icons::CASE), Some(Bitmap::new(art.w, art.h, art.bgra)));
     }
-    st.steam = Some(Some(os::steam::Library { games, running: Some(1) }));
+    st.steam = Some(Some(os::steam::Library { games, running: Some((1, st.now - 72 * 60)) }));
 }
 
 /// The lists of somebody, made up.

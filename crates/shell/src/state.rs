@@ -1234,6 +1234,14 @@ impl State {
         let kept = |id: &u64| self.stash.get(*id).is_some_and(|i| i.pinned);
         self.clips.iter().position(|id| !kept(id)).filter(|_| self.query(Field::Clips).trim().is_empty()).unwrap_or(0)
     }
+    /// The game of Steam that runs, and since when.
+    pub fn playing(&self) -> Option<(u32, i64)> {
+        self.steam.as_ref()?.as_ref()?.running
+    }
+    /// For how long it runs, in words.
+    pub fn played(&self, since: i64) -> String {
+        smooth_core::i18n::span((self.now - since).max(60))
+    }
     /// The picture for an app or file, or nothing yet; a missing one is asked for.
     /// The picture of an app as the settings want it: in its colours, or without.
     pub fn plain(&self, b: Rc<Bitmap>) -> Rc<Bitmap> {

@@ -537,6 +537,10 @@ impl App {
             let link = link.clone();
             store::Writer::new(move |p| link.send(Msg::NotSaved(p.to_path_buf())))
         };
+        os::steam::watch({
+            let link = link.clone();
+            move || jobs::steam(&link)
+        });
         let start_now = st.now;
         let mut a = App {
             gfx,
@@ -2121,7 +2125,13 @@ impl App {
                     self.dirty |= topic::GITHUB;
                 }
             }
-            Msg::Steam(l) => {
+            Msg::Steam(mut l) => {
+                // A launcher may have left by now, and it was there first.
+                if let (Some(new), Some(old)) = (l.as_mut().and_then(|l| l.running.as_mut()), st.playing()) {
+                    if new.0 == old.0 {
+                        new.1 = new.1.min(old.1);
+                    }
+                }
                 if st.steam.as_ref() != Some(&l) {
                     st.steam = Some(l);
                     self.dirty |= topic::VIEW;

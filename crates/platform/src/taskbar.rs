@@ -261,6 +261,13 @@ fn solid(h: HWND) {
 /// if there is a note of another one.
 static RETURNED: AtomicBool = AtomicBool::new(true);
 
+/// Whether Explorer has a desktop and a taskbar, and answers.
+pub fn ready() -> bool {
+    unsafe {
+        let Ok(bar) = FindWindowW(w!("Shell_TrayWnd"), None) else { return false };
+        !GetShellWindow().is_invalid() && SendMessageTimeoutW(bar, WM_NULL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 1000, None).0 != 0
+    }
+}
 pub fn hidden() -> bool {
     note().exists()
 }

@@ -909,4 +909,6 @@ Waves = Dalgalar
 Weather and calendars = Hava durumu ve takvimler
 Year = Yıl
 Steam is not installed = Steam yüklü değil
-Not installed = Yüklü değil
+Play now = Oyna
+Playing = Oynanıyor
+{} played = {} oynandı

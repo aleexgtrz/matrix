@@ -39,7 +39,7 @@ pub fn load(key: &str, window: Option<isize>) -> Option<Pixels> {
         return Some(u).filter(|u| spotify::is_picture(u)).and_then(|u| image::decode(&web::fetch(u, 2 << 20, |_| {}).ok()?, 128).ok());
     }
     if let Some(p) = key.strip_prefix(CASE) {
-        return image::load(p, 300).ok();
+        return image::load(p, 360).ok();
     }
     if let Some(p) = key.strip_prefix(FACE) {
         return image::load(p, 128).ok();

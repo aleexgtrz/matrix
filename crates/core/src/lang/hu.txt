@@ -906,4 +906,6 @@ Waves = Hullámok
 Weather and calendars = Időjárás és naptárak
 Year = Év
 Steam is not installed = A Steam nincs telepítve
-Not installed = Nincs telepítve
+Play now = Játék indítása
+Playing = Most fut
+{} played = {} játékidő

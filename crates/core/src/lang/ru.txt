@@ -910,4 +910,6 @@ Waves = Волны
 Weather and calendars = Погода и календари
 Year = Год
 Steam is not installed = Steam не установлен
-Not installed = Не установлено
+Play now = Играть
+Playing = В игре
+{} played = Наиграно {}

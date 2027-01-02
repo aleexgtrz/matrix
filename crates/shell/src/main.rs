@@ -79,6 +79,7 @@ fn main() {
                 guard::ended(pid, Duration::from_secs(10));
             }
         }
+        smooth_platform::logon::ARG => end(install::at_logon()),
         "--install" => end(install::install()),
         "--uninstall" => end(install::uninstall()),
         "--version" => println!("{} {}", smooth_core::APP, env!("CARGO_PKG_VERSION")),
@@ -107,7 +108,8 @@ fn run(trial: bool) {
         taskbar::give_back(PATIENCE);
         guard::start();
         if !how.hands_off {
-            install::mend_autostart();
+            // Nobody has to wait for it.
+            util::thread("autostart", install::mend_autostart);
         }
     }
     let before = std::panic::take_hook();

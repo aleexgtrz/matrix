@@ -3,6 +3,13 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Matrix: what they will notice, in plain words.
 
+## 0.9.2
+
+- Matrix starts right when you sign in, instead of after every other program. It no longer shows under startup apps in Task Manager; switch it on or off in *Settings*.
+- *Settings* no longer offers to install Matrix when it is already installed.
+- Steam: the game you played last stands on top with a button to play it, the others below with their names. Only installed games are shown.
+- While you play, the bar shows the game and for how long.
+
 ## 0.9.1
 
 - A new look from the start: music, Steam and Discord on the left, your apps in the middle, the clock on the right, icons in colour and a live wallpaper. If you already use Matrix, your settings stay as they are.

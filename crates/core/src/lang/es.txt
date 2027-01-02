@@ -912,4 +912,6 @@ Waves = Olas
 Weather and calendars = Clima y calendarios
 Year = Año
 Steam is not installed = Steam no está instalado
-Not installed = No instalado
+Play now = Jugar
+Playing = Jugando
+{} played = {} jugadas

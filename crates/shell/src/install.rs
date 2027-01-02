@@ -3,11 +3,11 @@
 use crate::win::{call, Call};
 use smooth_core::i18n::tr;
 use smooth_core::APP;
-use smooth_platform::{apps, taskbar, util};
+use smooth_platform::{apps, logon, taskbar, util};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use windows::core::{w, Error, HSTRING};
 use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
@@ -45,30 +45,70 @@ fn wrong(m: impl std::fmt::Display) -> Error {
     Error::new(E_FAIL, m.to_string())
 }
 
-/// Whether what stands there still starts something.
-fn starts(entry: &str) -> bool {
+/// The program of an entry, if it is still there.
+fn starts(entry: &str) -> Option<String> {
     let there = |p: &str| Path::new(p).is_file();
-    there(&smooth_core::removal::split(entry, there).0)
+    Some(smooth_core::removal::split(entry, there).0).filter(|p| there(p))
+}
+/// What stood under `Run` before there was a task, and still does where Windows takes none. `false`: switched off in
+/// Task Manager.
+fn entry() -> Option<(String, bool)> {
+    let off = util::reg_bytes(HKEY_CURRENT_USER, APPROVED, APP).is_some_and(|b| b.first().is_some_and(|b| b & 1 != 0));
+    util::reg_text(HKEY_CURRENT_USER, RUN, APP).map(|e| (e, !off))
 }
 pub fn autostart() -> bool {
-    let off = util::reg_bytes(HKEY_CURRENT_USER, APPROVED, APP).is_some_and(|b| b.first().is_some_and(|b| b & 1 != 0));
-    !off && util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some_and(|e| starts(&e))
+    logon::get(APP).is_some_and(|(exe, on)| on && Path::new(&exe).is_file()) || entry().is_some_and(|(e, on)| on && starts(&e).is_some())
+}
+/// Start that one with Windows, one way or the other. With both it would be started twice.
+fn start_with_windows(exe: &Path) -> Done {
+    if logon::set(APP, &exe.to_string_lossy()).is_ok() {
+        util::reg_delete(HKEY_CURRENT_USER, RUN, APP);
+        return Ok(());
+    }
+    util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &format!("\"{}\"", exe.display()))
 }
 /// The copy that was to start with Windows is gone or lies elsewhere now: then it is this one. Another copy that is
-/// still there was chosen, and stays.
+/// still there was chosen, and stays. This one moves from `Run` to a task.
 pub fn mend_autostart() {
-    if util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some_and(|e| !starts(&e)) {
-        let _ = util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &format!("\"{}\"", exe().display()));
+    if let Some((exe, on)) = logon::get(APP) {
+        if on && !Path::new(&exe).is_file() {
+            let _ = start_with_windows(&self::exe());
+        }
+        return;
+    }
+    if let Some((e, true)) = entry() {
+        let ours = exe();
+        if starts(&e).is_none_or(|p| p.eq_ignore_ascii_case(&ours.to_string_lossy())) {
+            let _ = start_with_windows(&ours);
+        }
     }
 }
 pub fn set_autostart(on: bool) -> Done {
     util::reg_delete(HKEY_CURRENT_USER, APPROVED, APP);
     if on {
-        util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &format!("\"{}\"", exe().display()))
-    } else {
-        util::reg_delete(HKEY_CURRENT_USER, RUN, APP);
-        Ok(())
+        return start_with_windows(&exe());
     }
+    util::reg_delete(HKEY_CURRENT_USER, RUN, APP);
+    logon::remove(APP)
+}
+/// Started by Windows at sign-in, perhaps before there is a desktop. The task ends here: what it starts itself would share
+/// its limits, and so would every program that is opened from the bar.
+pub fn at_logon() -> Done {
+    let since = Instant::now();
+    while !taskbar::ready() && since.elapsed() < Duration::from_secs(60) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // Nobody has asked for the settings, which a second copy would open.
+    if crate::guard::running() {
+        return Ok(());
+    }
+    launch(&exe())
+}
+/// Start a copy that does not end with this one.
+fn launch(exe: &Path) -> Done {
+    let spawn = |flags: u32| Command::new(exe).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(flags).spawn();
+    let base = CREATE_NEW_PROCESS_GROUP.0 | DETACHED_PROCESS.0;
+    spawn(base | CREATE_BREAKAWAY_FROM_JOB.0).or_else(|_| spawn(base)).map(drop).map_err(wrong)
 }
 
 fn folder(var: &str, rest: &str) -> PathBuf {
@@ -95,7 +135,7 @@ fn stop(file: &Path) -> Done {
 
 /// Whether this is the installed copy, and not one that runs from where it was downloaded to.
 pub fn installed() -> bool {
-    exe() == home().join("smooth.exe")
+    exe() == home().join("matrix.exe")
 }
 /// Install from inside the running program. A second process does it, as this one has to leave for the installed copy.
 pub fn begin() -> Done {
@@ -129,12 +169,10 @@ pub fn install() -> Done {
     }
     if from != to {
         // From now on Windows starts the installed copy, not the downloaded one.
-        if util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some() {
-            util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &format!("\"{path}\""))?;
+        if autostart() {
+            start_with_windows(&to)?;
         }
-        let spawn = |flags: u32| Command::new(&to).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(flags).spawn();
-        let base = CREATE_NEW_PROCESS_GROUP.0 | DETACHED_PROCESS.0;
-        spawn(base | CREATE_BREAKAWAY_FROM_JOB.0).or_else(|_| spawn(base)).map_err(wrong)?;
+        launch(&to)?;
     }
     Ok(())
 }
@@ -160,7 +198,7 @@ pub fn uninstall() -> Done {
     call(Call::Quit);
     std::thread::sleep(Duration::from_millis(1500));
     taskbar::restore();
-    set_autostart(false)?;
+    let _ = set_autostart(false);
     let _ = std::fs::remove_file(shortcut());
     crate::update::clean_beside(&to);
     util::reg_delete_tree(HKEY_CURRENT_USER, REMOVE);
@@ -229,9 +267,11 @@ mod tests {
     #[test]
     fn notices_that_the_copy_to_start_is_gone() {
         let here = std::env::current_exe().unwrap().display().to_string();
-        assert!(starts(&format!("\"{here}\"")) && starts(&here) && starts(&format!("\"{here}\" --later")));
+        for there in [format!("\"{here}\""), here.clone(), format!("\"{here}\" --later")] {
+            assert_eq!(starts(&there).as_ref(), Some(&here));
+        }
         for gone in [format!("\"{here}.gone.exe\""), String::new(), r#""C:\Nowhere\matrix.exe"#.into()] {
-            assert!(!starts(&gone), "{gone}");
+            assert!(starts(&gone).is_none(), "{gone}");
         }
     }
 }
